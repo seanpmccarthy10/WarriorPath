@@ -451,6 +451,27 @@ local function buildNext()
   if N.sweep then
     list[#list + 1] = { text = ("|cff69ccf0Hub sweep: %d quest(s) at %d stop(s) - done in order before you leave|r"):format(N.sweep.count, #N.sweep.stops) }
   end
+  -- party: quests in your log someone in the group doesn't have (Ctrl+click shares it when the game allows)
+  local alerts = N.partyAlerts or {}
+  for i, a in ipairs(alerts) do
+    if i > 3 then
+      list[#list + 1] = { text = ("|cffff8040PARTY|r  %d more - /wpath party lists them all"):format(#alerts - 3) }
+      break
+    end
+    local names = {}
+    for _, w in ipairs(a.missing) do names[#names + 1] = w.name end
+    list[#list + 1] = {
+      text = ("|cffff8040PARTY|r %s %s %s%s"):format(table.concat(names, ", "), #names == 1 and "doesn't have" or "don't have",
+        a.title or ("quest " .. a.questID), a.share and "  |cff888888(Ctrl+click: share)|r" or ""),
+      onClick = a.share and function() WP.Party.Share(a.questID) end or nil,
+      tooltip = function(tt)
+        tt:AddLine(a.title or ("Quest " .. a.questID), 1, 0.82, 0)
+        for _, w in ipairs(a.missing) do tt:AddLine(w.name .. ": " .. WP.Party.ReasonText(w), 1, 1, 1, true) end
+        tt:AddLine(" ")
+        tt:AddLine(a.share and "Ctrl+click: share it with your group" or "This quest can't be shared - they need the quest giver.", 0.6, 0.6, 0.6, true)
+      end,
+    }
+  end
   for _, s in ipairs(N.display or {}) do
     local right = (s.xp and (V.Short(s.xp) .. " xp") or "? xp") .. "  " ..
       (s.noLocation and "no location" or (s.score and V.CostText(s.cost, s.unit) or (s.pinned and "" or "unranked")))

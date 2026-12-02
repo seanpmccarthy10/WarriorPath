@@ -1,4 +1,4 @@
-WarriorPath 2.3.3 - free 1-60 leveling guide for WoW Forever, any class (Alliance zones so far)
+WarriorPath 2.4.0 - free 1-60 leveling guide for WoW Forever, any class (Alliance zones so far)
 
 ZONE POOL + CLASSES (2.2)
 - Zones live in Zones\<Faction>\, one file per zone (Zones\Zones.lua explains the fields).
@@ -88,6 +88,13 @@ WHAT IT DOES
   monsters that can do them; objects, places and friendly markers (e.g. the Andorhal towers) by the
   quest's own level; deliveries and talk-to quests are never held. Finished objectives don't count.
 - Step titles use the game's own quest difficulty colour (gray/green/yellow/orange/red).
+- Party mode (automatic in a group): WarriorPath users in a group swap quest logs. A quest a partner has
+  that you can pick up becomes a PICK UP step ("party: Sean has it"), in any zone; if you can't take it
+  yet because you're missing a prerequisite, that prerequisite becomes the pickup ("unlocks X"). Your own
+  quests show "party 1/2" and who's missing them and why (can pick it up, needs level N, needs X first,
+  already done). Quests someone's missing are listed on top as PARTY rows: Ctrl+click shares the quest
+  when the game allows it. Group members without WarriorPath: the game shows whether they have a quest
+  that's in your log, but not why not. /wpath party lists it all in chat.
 - No effect on the game's frame rate: all heavy work (rebuilding the list, reading QuestieDB, the Plan)
   runs in the background at most 2 ms per frame, spread over as many frames as it needs. The list is
   rebuilt when you've moved 20 yards (or every 30 s) and right away on quest, level, group and zone

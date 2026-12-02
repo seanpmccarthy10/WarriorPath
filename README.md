@@ -44,6 +44,7 @@ Type `/wpath help` in game.
 
 - **Plain click** on a quest step opens Questie's Quest Details for it; it changes nothing. Hover over a step for details.
 - The **Zone** button next to the tabs picks a zone to stay in (Auto = the best zone for your level).
+- **Party mode** is automatic in a group. If you both run WarriorPath, quests your partner has that you can pick up show as pickups ("party: Sean has it"), and missing prerequisites show as "unlocks …". **PARTY** rows at the top of the list show quests someone in the group doesn't have; Ctrl+click one to share it. `/wpath party` lists everything.
 - **Ctrl+click** a step to lock the arrow on it.
 - **Alt+click** a step to skip it.
 - Hold **Shift** while talking to an NPC to pause auto accept and turn-in.

@@ -451,6 +451,50 @@ function isAvailable(rec, lvl, ignoreOffers)
   return true
 end
 
+-- One quest, any level: can YOU pick it up now, and if not, why? (party mode: "Sean has X - can you?")
+-- Same checks as isAvailable, plus race/class. Returns code, extra:
+--   "log" in your log | "done" | "race" / "class" not for you | "level", required level |
+--   "offered", level it wasn't offered at | "questie" Questie says no | "prereq", { missing quest ids } |
+--   "exclusive" an alternative was taken | "maxlevel" | "ok" you can pick it up | "nodb"
+function QD.Explain(id)
+  if not QDB then return "nodb" end
+  local lvl = UnitLevel("player")
+  if inLog[id] then return "log" end
+  if QD.IsDone(id) then return "done" end
+  local races = safe(QDB.requiredRaces, id) or 0
+  if races ~= 0 and band(races, raceMask) == 0 then return "race" end
+  local cls = safe(QDB.requiredClasses, id) or 0
+  if cls ~= 0 and band(cls, classMask) == 0 then return "class" end
+  local rlvl = safe(QDB.requiredLevel, id) or 0
+  if rlvl > lvl then return "level", rlvl end
+  local no = notOfferedDB()[id]
+  if no and no.lvl >= lvl then return "offered", no.lvl end
+  local maxLvl = safe(QDB.requiredMaxLevel, id)
+  if maxLvl and maxLvl > 0 and lvl > maxLvl then return "maxlevel", maxLvl end
+  local missing = {}
+  for _, q in ipairs(safe(QDB.preQuestGroup, id) or {}) do if not QD.IsDone(q) then missing[#missing + 1] = q end end
+  local single = safe(QDB.preQuestSingle, id)
+  if single and #single > 0 and not anyDone(single) then
+    for _, q in ipairs(single) do missing[#missing + 1] = q end
+  end
+  if #missing > 0 then return "prereq", missing end
+  if not noneTaken(safe(QDB.exclusiveTo, id)) then return "exclusive" end
+  if questieDoable(id) == false then return "questie" end
+  return "ok"
+end
+
+-- A pickup record for any quest (not just the ones the level-window scan kept), for party mode
+function QD.RecFor(id)
+  if not QDB then return nil end
+  for _, rec in ipairs(candidates) do if rec.id == id then return rec end end
+  local starts = safe(QDB.startedBy, id)
+  if not starts then return nil end
+  local zoneOrSort = safe(QDB.zoneOrSort, id)
+  local rlvl = safe(QDB.requiredLevel, id) or 0
+  return { id = id, rlvl = rlvl, qlvl = safe(QDB.questLevel, id) or rlvl, npcs = starts[1], objs = starts[2],
+    zoneOrSort = zoneOrSort, dungeon = zoneOrSort and zoneOrSort > 0 and WP.DungeonForArea(zoneOrSort) or nil }
+end
+
 -- /wpath why: for every quest the scan found around your level, the first reason it isn't available
 -- (same checks, same order as isAvailable). Returns { {reason, count, examples}... }, total
 function QD.WhyNot()

@@ -519,6 +519,67 @@ rebuild = function()
 
   mark("4 pickups")
   N.pickupFunnel = funnel
+
+  -- 4b) Party mode: quests your WarriorPath partners have that you can pick up (any zone), the
+  -- prerequisites you're missing for the ones you can't yet, and who's missing the quests in your log
+  local Party = WP.Party
+  N.partyAlerts = nil
+  if Party and Party.Active() then
+    local stepByKey = {}
+    for _, st in ipairs(steps) do stepByKey[st.key] = st end
+    local function partyPickup(id, tagText)
+      local st = stepByKey["q" .. id]
+      if st then st.sub = (st.sub or "") .. "  " .. tagText; st.party = true return end
+      local rec = QD.RecFor(id)
+      if not rec then return end
+      local pts = QD.StarterPoints(rec)
+      if #pts == 0 then return end
+      local p = nearestPoint(pts, here)
+      local v = V.Evaluate(id)
+      local high, highWhy = QD.TooHigh(id, nil, lvl)
+      local lc = legCost(p)
+      local cost = (not rec.dungeon and not logFull and not high and lc and v.cost) and (lc + v.cost) or nil
+      local s = { key = "q" .. id, kind = "PICKUP", questID = id, title = QD.QuestName(id), xp = v.xp, cost = cost,
+        unit = v.unit, units = v.units, v = v, dungeonQuest = rec.dungeon ~= nil, tooHigh = high or nil, party = true,
+        sub = (pts.giver or "") .. "  " .. tagText .. (high and ("  |cffff4040" .. highWhy .. "|r") or ""), points = pts, point = p }
+      add(s)
+      stepByKey[s.key] = s
+    end
+    for id, names in pairs(Party.PartnerQuests()) do
+      yld()
+      if not QD.InLog(id) then
+        local code, extra = QD.Explain(id)
+        local who = table.concat(names, ", ")
+        local verb = #names == 1 and "has" or "have"
+        if code == "ok" then
+          partyPickup(id, ("|cff69ccf0party: %s %s it|r"):format(who, verb))
+        elseif code == "prereq" then
+          for _, pid in ipairs(extra) do
+            if QD.Explain(pid) == "ok" then
+              partyPickup(pid, ("|cff69ccf0party: unlocks %s (%s %s it)|r"):format(QD.QuestName(id), who, verb))
+            end
+          end
+        end
+      end
+    end
+    -- who in the group has each quest in your log; the ones someone's missing go on top of the list
+    local alerts = {}
+    for _, st in ipairs(steps) do
+      if (st.kind == "DO" or st.kind == "TURNIN") and st.questID then
+        local tag = Party.Tag(st.questID)
+        if tag then st.sub = tag .. "  " .. (st.sub or "") end
+      end
+    end
+    for _, e in ipairs(QD.log or {}) do
+      yld()
+      local missing = {}
+      for _, w in ipairs(Party.WhoHas(e.id)) do
+        if w.has == false and w.code ~= "done" and w.code ~= "race" and w.code ~= "class" then missing[#missing + 1] = w end
+      end
+      if #missing > 0 then alerts[#alerts + 1] = { questID = e.id, title = e.title, missing = missing, share = Party.CanShare(e.id) } end
+    end
+    N.partyAlerts = alerts
+  end
   -- 5) Dungeons: ranked with your own run data; listed (not ranked) until you have some
   for _, r in ipairs(dungeons) do
     local d = r.dungeon

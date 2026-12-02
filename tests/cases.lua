@@ -189,6 +189,44 @@ do
   T("with Elwynn locked, held Westfall pickups stay out", not has(steps, 201))
   WP.SetZoneLock(nil)
 
+  -- Party mode in the Next list: Bro (WarriorPath) has 202 (you can pick it up) and 203 (you need 204 first);
+  -- 101 is in your log and Bro can pick it up but hasn't
+  local Party = WP.Party
+  stub(Party, "Group", function() return { { unit = "party1", name = "Bro" } } end)
+  Party.members = { Bro = { log = { [202] = false, [203] = false }, status = { [101] = { "ok" } } } }
+  stub(QD, "Explain", function(id)
+    if id == 202 or id == 204 then return "ok" end
+    if id == 203 then return "prereq", { 204 } end
+    return "log"
+  end)
+  stub(QD, "RecFor", function(id) return quests[id] and { id = id, rlvl = 1, qlvl = 9 } end)
+  stub(Party, "CanShare", function(id) return id == 101 end)
+  local fullAvailable = QD.Available
+  stub(QD, "Available", function()
+    local out = {}
+    for _, r in ipairs(fullAvailable()) do if QD.Explain(r.id) ~= "prereq" then out[#out + 1] = r end end
+    return out
+  end)
+  steps = run(9, function()
+    quests[101] = { map = 1429, x = 0.40, y = 0.60, xp = 300, area = 12 }
+    quests[202] = { map = 1436, x = 0.56, y = 0.47, xp = 900, area = 40 }   -- Westfall: not a zone in use for you
+    quests[203] = { map = 1429, x = 0.70, y = 0.70, xp = 500, area = 12 }
+    quests[204] = { map = 1431, x = 0.74, y = 0.46, xp = 400, area = 10 }   -- Duskwood
+    logQ[1] = { id = 101, title = "Quest 101", complete = true }
+  end)
+  local function stepFor(id, kind) for _, st in ipairs(steps or {}) do if st.questID == id and st.kind == kind then return st end end end
+  local s202, s204, s203 = stepFor(202, "PICKUP"), stepFor(204, "PICKUP"), stepFor(203, "PICKUP")
+  T("party: a quest Bro has that you can take is a pickup, any zone", s202 ~= nil)
+  T("party: ...tagged with who has it", s202 and s202.sub:find("party: Bro has it", 1, true) ~= nil, s202 and s202.sub)
+  T("party: the prerequisite you're missing is a pickup", s204 ~= nil)
+  T("party: ...tagged with the quest it unlocks", s204 and s204.sub:find("unlocks Quest 203", 1, true) ~= nil, s204 and s204.sub)
+  T("party: the quest you can't take yet isn't offered as a pickup", s203 == nil)
+  local t101 = stepFor(101, "TURNIN")
+  T("party: your quest shows who has it", t101 and t101.sub:find("party 1/2: Bro can pick it up", 1, true) ~= nil, t101 and t101.sub)
+  local al = WP.Navigator.partyAlerts or {}
+  T("party: alert for your quest Bro is missing, shareable", al[1] and al[1].questID == 101 and al[1].share and al[1].missing[1].name == "Bro")
+  Party.members = {}
+
   for i = #saved, 1, -1 do local s = saved[i] s[1][s[2]] = s[3] end
 end
 
@@ -351,4 +389,32 @@ do
   local third = TR.UnlearnedNodes()
   T("unlearned flight paths: learning one makes it look again", calls > afterFirst and #third == 0, #third)
   WP.PlayerPos, WP.WorldPos, C_TaxiMap, WarriorPathCharDB.flights = savedPos, savedWorld, savedTaxi, savedFlights
+end
+
+-- Party messages: split to fit the 255-byte limit, reassembled in any order, statuses parsed
+do
+  local Party = WP.Party
+  Party.members = {}
+  local items = {}
+  for i = 1, 80 do items[#items + 1] = tostring(10000 + i) .. (i % 3 == 0 and "+" or "") end
+  local msgs = Party.Encode("L", items)
+  local fits = true
+  for _, m in ipairs(msgs) do if #m > 255 then fits = false end end
+  T("party: a long quest log is split into messages that fit", #msgs > 1 and fits, #msgs)
+  local done
+  for i = #msgs, 1, -1 do done = Party.Receive("Bro", msgs[i]) end -- arrives out of order
+  local m = Party.members.Bro
+  local n = 0 for _ in pairs(m and m.log or {}) do n = n + 1 end
+  T("party: reassembled - every quest, ready flags kept", done and n == 80 and m.log[10003] == true and m.log[10001] == false, n)
+  Party.Receive("Bro", "S|7|1|1|201=ok,202=prereq:45.67,203=level:12,204=done")
+  local st = Party.members.Bro.status
+  T("party: statuses parsed", st[201][1] == "ok" and st[202][1] == "prereq" and st[202][2][2] == 67 and st[203][2] == 12 and st[204][1] == "done")
+  local savedGroup = Party.Group
+  Party.Group = function() return { { unit = "party1", name = "Bro" } } end
+  local w = Party.WhoHas(10003)[1]
+  T("party: WhoHas - Bro has it, ready to turn in", w.has and w.complete and w.addon)
+  w = Party.WhoHas(203)[1]
+  T("party: WhoHas - Bro doesn't, with his reason", w.has == false and Party.ReasonText(w) == "needs level 12", Party.ReasonText(w))
+  Party.Group = savedGroup
+  Party.members = {}
 end
