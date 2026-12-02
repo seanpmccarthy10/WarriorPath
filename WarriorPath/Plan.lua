@@ -223,9 +223,9 @@ build = function()
           local best
           for _, b in pairs(byZone) do if not best or b.xp > best.xp then best = b end end
           if lastZone and byZone[lastZone] and best and byZone[lastZone].xp >= best.xp * 0.6 then best = byZone[lastZone] end
-          -- route rule (Zones/Zones.lua): the route's section for this level wins while it has quests
-          local rz = WP.RouteSectionFor(simLvl)
-          if rz and byZone[rz] and byZone[rz].xp > 0 then best = byZone[rz] end
+          -- your zone lock wins while it has quests
+          local lz = WP.LockedZone()
+          if lz and byZone[lz] and byZone[lz].xp > 0 then best = byZone[lz] end
           if not best then
             segments[#segments + 1] = { header = ("Out of worthwhile quests at level %.1f"):format(levelF()),
               note = "The rest has to come from dungeons, grinding, or quests you add back from the Skipped tab.", from = levelF(), to = levelF(), quests = {} }

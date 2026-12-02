@@ -141,20 +141,21 @@ end)
 ---------------------------------------------------------------------------
 -- Zone + dungeon ranking (by XP worth doing, not by quest count)
 ---------------------------------------------------------------------------
+-- The zone pool (Zones/Zones.lua): every zone whose level range includes yours, most XP waiting first.
+-- A zone you've locked with /wpath zone goes first, in range or not.
 local function rankZones(zoneXP, zoneCount)
   local lvl = UnitLevel("player")
+  local lock = WP.LockedZone()
   local list = {}
   for _, z in ipairs(WP.Zones) do
-    if z.map and lvl >= z.min and lvl <= z.max then
-      list[#list + 1] = { zone = z, xp = zoneXP[z.map] or 0, quests = zoneCount[z.map] or 0 }
+    if z.map and ((lvl >= z.min and lvl <= z.max) or z == lock) then
+      list[#list + 1] = { zone = z, xp = zoneXP[z.map] or 0, quests = zoneCount[z.map] or 0, locked = (z == lock) or nil }
     end
   end
-  table.sort(list, function(a, b) return a.xp > b.xp end)
-  -- route rule (Zones/Zones.lua): the route's section for your level goes first while it has quests
-  local rz = WP.RouteSectionFor(lvl)
-  for i, r in ipairs(list) do
-    if r.zone == rz and r.xp > 0 and i > 1 then table.remove(list, i); table.insert(list, 1, r) break end
-  end
+  table.sort(list, function(a, b)
+    if a.locked ~= b.locked then return a.locked and true or false end
+    return a.xp > b.xp
+  end)
   return list
 end
 N.RankZones = rankZones
@@ -302,8 +303,15 @@ function N.Refresh()
   end
   local zones = rankZones(zoneXP, zoneCount)
   N.zoneRanking, N.dungeonRanking = zones, dungeons
+  -- pool: pickups in every zone that fits your level compete on XP against their real cost
+  -- (with a zone lock, only the locked zone)
+  local lockZone = WP.LockedZone()
   local topZones = {}
-  for i = 1, math.min(3, #zones) do if zones[i].xp > 0 then topZones[zones[i].zone.map] = true end end
+  for _, r in ipairs(zones) do
+    if lockZone then
+      if r.zone == lockZone then topZones[r.zone.map] = true end
+    elseif r.xp > 0 then topZones[r.zone.map] = true end
+  end
 
   local steps = {}
   local stats = { ready = 0, open = 0 }
@@ -416,7 +424,7 @@ function N.Refresh()
     if rec.keep then
       local pts = QD.StarterPoints(rec)
       local zm = zoneOfPoint(pts[1])
-      local relevant = rec.classQuest or forced[rec.id] or (rec.dungeon and wantDungeon[rec.dungeon]) or (zm and (zm == curZone or topZones[zm]))
+      local relevant = rec.classQuest or forced[rec.id] or (rec.dungeon and wantDungeon[rec.dungeon]) or (zm and ((zm == curZone and not lockZone) or topZones[zm]))
       if relevant and #pts > 0 then
         local p = nearestPoint(pts, here)
         local v = rec.v
@@ -513,10 +521,26 @@ function N.Refresh()
     if (s.kind == "TURNIN" or s.kind == "DO") and s.point and here and V.Yards(here, s.point) then logWork = logWork + 1 end
   end
   local zoneStep
+  -- Which zone to move to: your lock; otherwise the most XP waiting per unit of travel to get there
+  -- (real distance or seconds from where you are). Zones you can't reach at a known cost (another
+  -- continent, boat not timed yet) are only picked when no zone has a known cost.
   local best = zones[1]
-  local curSection = WP.RouteSectionByMap(curZone)
-  local bandDone = curSection and lvl >= curSection.band[2] and best and best.zone == WP.RouteSectionFor(lvl)
-  if best and best.xp > 0 and best.zone.map ~= curZone and (localWork <= 1 or bandDone or not topZones[curZone or 0]) then
+  if not (best and best.locked) then
+    local bestRatio, bestKnown
+    for _, r in ipairs(zones) do
+      if r.xp > 0 and r.zone.map ~= curZone then
+        local hub = zoneHubPoint(r.zone, zoneGiver[r.zone.map] and zoneGiver[r.zone.map].point)
+        local c = hub and legCost(hub)
+        if c then
+          local ratio = r.xp / math.max(c, 1)
+          if not bestRatio or ratio > bestRatio then bestRatio, bestKnown = ratio, r end
+        end
+      end
+    end
+    if bestKnown then best = bestKnown end
+  end
+  local lockMove = lockZone and best and best.zone == lockZone and curZone ~= lockZone.map
+  if best and (best.xp > 0 or lockMove) and best.zone.map ~= curZone and (localWork <= 1 or lockMove or not topZones[curZone or 0]) then
     local z = best.zone
     local hub = zoneHubPoint(z, zoneGiver[z.map] and zoneGiver[z.map].point)
     if hub then
@@ -525,14 +549,13 @@ function N.Refresh()
       zoneStep = { key = "z" .. z.name, kind = "ZONE", title = "Go to " .. z.name,
         sub = ("|cffffffffThe %s XP is the quests waiting there: %d in your log + %d to pick up (follow-ups included).|r  "):format(
           V.Short(best.xp), zoneLog[z.map] or 0, (best.quests or 0) - (zoneLog[z.map] or 0))
-          .. (bandDone and ("|cff69ccf0Route: %s %d-%d done, next is %s %d-%d.|r  "):format(curSection.name, curSection.band[1],
-                curSection.band[2], z.name, z.band[1], z.band[2]) or "")
+          .. (lockMove and "|cff69ccf0You locked this zone (/wpath zone to unlock).|r  " or "")
           .. (z.note and ("|cffaaaaaa" .. z.note .. "|r  ") or "") .. table.concat(lines, "  "),
         route = lines, zone = z, xp = best.xp, cost = lc, zoneQuests = zoneList[z.map],
         unit = (mode == "time") and "sec" or "yd", points = { first }, point = first, dest = hub,
-        -- only jumps the queue once your log work is done (and, below the top of a route band, once
-        -- this zone is used up)
-        forced = logWork == 0 and (localWork <= 1 or bandDone) }
+        -- only jumps the queue once your log work is done and nothing ranked is left here (or you
+        -- locked the other zone); with one step left here, the move is ranked against it by score
+        forced = logWork == 0 and (localWork == 0 or lockMove) }
       add(zoneStep)
     end
   end
@@ -918,11 +941,11 @@ end
 
 function N.PrintZones()
   N.Refresh()
-  WP.Print("zones for level %d, by XP worth doing there:", UnitLevel("player"))
+  WP.Print("zones in your pool at level %d (their level range fits yours), by XP worth doing there:", UnitLevel("player"))
   for i, r in ipairs(N.zoneRanking or {}) do
-    if i > 6 then break end
     local z = r.zone
-    WP.Print("  %d. %s (%d-%d): %s XP across %d quests%s", i, z.name, z.min, z.max, V.Short(r.xp), r.quests, z.note and (" - " .. z.note) or "")
+    WP.Print("  %d. %s (%d-%d)%s: %s XP across %d quests%s", i, z.name, z.min, z.max, r.locked and " |cff69ccf0[locked]|r" or "",
+      V.Short(r.xp), r.quests, z.note and (" - " .. z.note) or "")
   end
 end
 

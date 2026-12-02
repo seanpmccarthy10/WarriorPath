@@ -2,7 +2,7 @@
 local ADDON, WP = ...
 _G.WarriorPath = WP
 
-WP.version = "2.1.0"
+WP.version = "2.2.0"
 WP.MEDIA = "Interface\\AddOns\\" .. ADDON .. "\\"
 
 local DEFAULTS = {
@@ -205,6 +205,7 @@ local HELP = {
   "/wpath effort  - the quests behind the 'typical now' figure, with their XP and trip",
   "Drag the panel's bottom-right corner to resize it; scroll with the mouse wheel.",
   "/wpath zones  - zone recommendations for your level",
+  "/wpath zone <name>  - lock the guide on one zone; /wpath zone alone unlocks",
   "/wpath dungeons  - dungeon recommendations and their quests",
   "/wpath auto  - toggle auto accept + auto turn-in",
   "/wpath scale 0.8  - resize",
@@ -251,6 +252,17 @@ SlashCmdList.WARRIORPATH = function(msg)
     WP.Navigator.Refresh()
   elseif cmd == "plan" then WP.UI.ShowTab("plan")
   elseif cmd == "zones" then WP.Navigator.PrintZones()
+  elseif cmd == "zone" then
+    if not arg or arg == "" then
+      local was = WP.LockedZone()
+      WP.SetZoneLock(nil)
+      WP.Print(was and ("zone lock on %s removed - back to the zone pool."):format(was.name) or "no zone locked. /wpath zone <name> locks one.")
+    else
+      local z = WP.ZoneByName(arg)
+      if z then WP.SetZoneLock(z); WP.Print("locked on %s: the guide stays there until you type /wpath zone.", z.name)
+      else WP.Print("no zone called '%s'. /wpath zones lists the zones for your level.", arg) end
+    end
+    WP.RequestRefresh(0)
   elseif cmd == "dungeons" then WP.Navigator.PrintDungeons()
   elseif cmd == "auto" then
     local on = not (WP.Opt("autoAccept") and WP.Opt("autoTurnIn"))

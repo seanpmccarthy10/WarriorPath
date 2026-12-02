@@ -3,7 +3,7 @@
 A free leveling guide addon for **WoW Forever**, in the style of RestedXP: an arrow that points to your next step, a step list telling you what to do, and automatic quest accept and turn-in.
 
 - **Any class.** Class quests and trainer reminders follow your own class. Warriors get a few extras.
-- **Zone route by sections.** Alliance: Elwynn Forest 1–10 → Westfall 10–16 so far, plus the 50–60 zones. Levels with no section yet fall back to the zone with the most XP waiting for you.
+- **Zone pool.** Every Alliance zone for levels 1–30 plus the 50–60 zones (31–49 coming). Every zone whose level range fits yours is in play, and quests compete by XP against the real effort and travel from where you are. Nearby quests win, quests that lead to another zone are followed, and it goes by where you are, not your race. Lock a zone with `/wpath zone Duskwood`.
 - **Real data only, nothing guessed.** Quest locations and XP come from QuestieDB and the game itself. Travel times, kill times and flight times are learned from your own play. Anything that can't be measured is shown as unknown instead of estimated.
 - **Plan tab:** a projected route to 60. Once your pace is learned, it also shows a time to 60.
 
@@ -71,7 +71,7 @@ If Questie's or Leatrix Plus's own auto-accept is also turned on, turn one of th
 
 ## Adding a zone section
 
-Each zone is one file in `WarriorPath/Zones/<Faction>/`. See `WarriorPath/Zones/Zones.lua` for the fields, and add the new file to `WarriorPath.toc`. A section only holds zone-level facts: the level range from the game's Looking For Group tool, the route band, the hub, and the next zone. Which quests to do there is worked out live.
+Each zone is one file in `WarriorPath/Zones/<Faction>/`. See `WarriorPath/Zones/Zones.lua` for the fields, and add the new file to `WarriorPath.toc`. A section only holds zone-level facts: the area ID, the level range from the game's Looking For Group tool, and the flight-master hub. Which quests to do there is worked out live.
 
 Class extras go in `WarriorPath/Classes/` (see `Warrior.lua`).
 

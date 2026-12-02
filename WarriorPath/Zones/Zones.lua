@@ -1,66 +1,69 @@
 -- WarriorPath: zone sections.
 --
--- Each file in Zones/<Faction>/ registers one zone section with WP.AddZone. A section holds zone-level
--- facts only; which quests to do there, and in what order, is worked out live from your quest log and
--- QuestieDB, under the same rules as everywhere else.
+-- Each file in Zones/<Faction>/ registers one zone with WP.AddZone. A section holds zone-level facts only;
+-- which quests to do, and in what order, is worked out live from your quest log and QuestieDB.
 --
 -- Fields:
 --   area     QuestieDB/game area ID of the zone (required)
 --   name     zone name (required)
---   faction  "Alliance" / "Horde"; sections for the other faction are ignored
---   min,max  the zone's level range from Forever's in-game Looking For Group tool (game data).
---            Quests there count toward zone choice only while you're inside this range.
---   band     { from, to } the guide route's level band for this section (a route choice, not game data):
---            the route sends you here from level `from` until level `to`. Sections without a band
---            (e.g. 50-60) are chosen purely by the XP waiting there.
+--   faction  "Alliance" / "Horde"; zones for the other faction are ignored
+--   min,max  the zone's level range from Forever's in-game Looking For Group tool (game data)
 --   hub      name fragment of the zone's flight master; nil if the zone has none
---   next     name of the section the route moves on to at `to`
 --   note     shown with the zone
 --
--- Route rule (stated openly): if the route has a section for your level and it has worthwhile quests
--- waiting, it is the zone the guide sends you to. When you reach the band's top level, the guide sends
--- you on to the next section as soon as the quests in your log are done; quests on the way are still
--- fitted in by the on-the-way logic. With no route section for your level, zones are ranked by XP waiting.
+-- Zone pool (how zones are chosen): every zone whose level range includes your level is in play, and its
+-- quests compete with each other by XP against the real cost of doing them from where you are (travel
+-- included). Nothing depends on your race or starting zone: a dwarf who starts in Elwynn gets Elwynn's
+-- quests, because they're the ones nearby. Quests that send you to another zone are followed there.
+-- You can lock a zone with /wpath zone <name>; the guide then stays there until you unlock it.
 local _, WP = ...
 
 WP.Zones = WP.Zones or {}
-WP.Route = WP.Route or {}
-
-local function playerFaction()
-  local f = UnitFactionGroup and UnitFactionGroup("player")
-  return f
-end
 
 function WP.AddZone(z)
   assert(z.area and z.name and z.min and z.max, "zone section needs area, name, min, max")
   z.map = WP.AreaToUiMap[z.area]
   table.insert(WP.Zones, z)
-  if z.band then
-    table.insert(WP.Route, z)
-    table.sort(WP.Route, function(a, b) return a.band[1] < b.band[1] end)
-  end
   return z
 end
 
--- Called once the player's faction is known: drops the other faction's sections.
+-- Called once the player's faction is known: drops the other faction's zones.
 function WP.FilterZonesForFaction()
-  local f = playerFaction()
+  local f = UnitFactionGroup and UnitFactionGroup("player")
   if not f or f == "Neutral" then return end
-  local function keep(z) return not z.faction or z.faction == f end
-  for _, list in ipairs({ WP.Zones, WP.Route }) do
-    for i = #list, 1, -1 do if not keep(list[i]) then table.remove(list, i) end end
+  for i = #WP.Zones, 1, -1 do
+    local z = WP.Zones[i]
+    if z.faction and z.faction ~= f then table.remove(WP.Zones, i) end
   end
 end
 
--- The route section for a level: band.from <= lvl < band.to
-function WP.RouteSectionFor(lvl)
-  for _, z in ipairs(WP.Route) do
-    if lvl >= z.band[1] and lvl < z.band[2] then return z end
+-- Zones whose level range includes lvl
+function WP.ZonePool(lvl)
+  local out = {}
+  for _, z in ipairs(WP.Zones) do
+    if z.map and lvl >= z.min and lvl <= z.max then out[#out + 1] = z end
   end
+  return out
 end
 
--- The route section whose zone is this map (nil if the map isn't a route section)
-function WP.RouteSectionByMap(map)
+function WP.ZoneByName(fragment)
+  if not fragment or fragment == "" then return end
+  local f = fragment:lower()
+  for _, z in ipairs(WP.Zones) do if z.name:lower() == f then return z end end
+  for _, z in ipairs(WP.Zones) do if z.name:lower():find(f, 1, true) then return z end end
+end
+
+function WP.ZoneByMap(map)
   if not map then return end
-  for _, z in ipairs(WP.Route) do if z.map == map then return z end end
+  for _, z in ipairs(WP.Zones) do if z.map == map then return z end end
+end
+
+-- Your zone lock (per character), or nil
+function WP.LockedZone()
+  local name = WarriorPathCharDB and WarriorPathCharDB.zoneLock
+  return name and WP.ZoneByName(name)
+end
+
+function WP.SetZoneLock(z)
+  WarriorPathCharDB.zoneLock = z and z.name or nil
 end

@@ -1,17 +1,21 @@
-WarriorPath 2.1.0 - free 1-60 leveling guide for WoW Forever, any class (Alliance zones so far)
+WarriorPath 2.2.0 - free 1-60 leveling guide for WoW Forever, any class (Alliance zones so far)
 
-ZONE SECTIONS + CLASSES (2.0)
-- Zones live in Zones\<Faction>\, one file per zone section (Zones\Zones.lua explains the fields).
-  Built so far: Elwynn Forest 1-10, Westfall 10-16, and the 50-60 zones from 1.9.0.
-- Route: the section for your level is where the guide sends you while it has worthwhile quests.
-  At the top of its band (Elwynn: level 10) you're sent on to the next section (Westfall) once the
-  quests in your log are done; quests on the way are still fitted in. Where the route has no section
-  yet (16-50 for now), zones are ranked by the XP waiting there, as in 1.9.0.
-- Coming from another starting zone (e.g. a Night Elf at level 9): the route goes by your level and
-  where you are, not your race. Set your hearthstone at the Lion's Pride Inn in Goldshire first.
+ZONE POOL + CLASSES (2.2)
+- Zones live in Zones\<Faction>\, one file per zone (Zones\Zones.lua explains the fields).
+  Alliance: every zone for levels 1-30 (Elwynn, Dun Morogh, Teldrassil, Westfall, Loch Modan,
+  Darkshore, Redridge, Stonetalon, Wetlands, Duskwood, Hillsbrad, Ashenvale, Thousand Needles,
+  Arathi, Alterac, Desolace, Stranglethorn) plus the 50-60 zones. Level ranges are Forever's
+  Looking For Group ranges.
+- Zone pool: every zone whose level range fits your level is in play. Its quests compete by XP
+  against the real cost of doing them from where you are, so nearby quests win and quests that send
+  you to another zone are followed there. It goes by where you are, not your race: a dwarf who
+  starts in Elwynn is guided through Elwynn.
+- Moving zones: when your zone has nothing ranked left and your log is done, you're sent to the zone
+  with the most XP waiting per yard (or second, once your pace is learned) of travel to get there.
+- /wpath zone Duskwood locks the guide on one zone; /wpath zone alone unlocks. /wpath zones lists the pool.
 - Any class: class quests come from QuestieDB, and the trainer reminder looks for your own class's
   trainers. Classes\Warrior.lua keeps the warrior extras (Sunken Temple warrior chain note).
-- XP per level now covers 1-59 (Forever table). Level ranges are Forever's Looking For Group ranges.
+- XP per level covers 1-59 (Forever table).
 
 
 HOW IT PICKS WHAT TO DO (1.2 - real data only, nothing guessed)

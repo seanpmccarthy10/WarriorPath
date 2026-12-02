@@ -1,20 +1,19 @@
 RESULTS = {}
 local function T(name, ok, info) RESULTS[#RESULTS + 1] = { name, ok and true or false, info and tostring(info) or nil } end
 
--- Zones registered, mapped, ordered
+-- Zones registered, mapped
 local byName = {}
 for _, z in ipairs(WP.Zones) do byName[z.name] = z end
-T("Elwynn registered with map 1429", byName["Elwynn Forest"] and byName["Elwynn Forest"].map == 1429)
-T("Westfall registered with map 1436", byName["Westfall"] and byName["Westfall"].map == 1436)
-T("16 zone sections (2 route + 14 for 50-60)", #WP.Zones == 16, #WP.Zones)
-T("route is Elwynn then Westfall", #WP.Route == 2 and WP.Route[1].name == "Elwynn Forest" and WP.Route[2].name == "Westfall")
-T("level 1 -> Elwynn", WP.RouteSectionFor(1) == byName["Elwynn Forest"])
-T("level 9 -> Elwynn", WP.RouteSectionFor(9) == byName["Elwynn Forest"])
-T("level 10 -> Westfall", WP.RouteSectionFor(10) == byName["Westfall"])
-T("level 15 -> Westfall", WP.RouteSectionFor(15) == byName["Westfall"])
-T("level 16 -> no route section yet", WP.RouteSectionFor(16) == nil)
-T("level 55 -> no route section", WP.RouteSectionFor(55) == nil)
-T("route section by map", WP.RouteSectionByMap(1429) == byName["Elwynn Forest"] and WP.RouteSectionByMap(1440) == nil)
+T("31 Alliance zone sections (17 for 1-30 + 14 for 50-60)", #WP.Zones == 31, #WP.Zones)
+local allMapped = true
+for _, z in ipairs(WP.Zones) do if not z.map then allMapped = false end end
+T("every zone has a map", allMapped)
+T("Elwynn map 1429, Westfall 1436, Duskwood 1431", byName["Elwynn Forest"].map == 1429 and byName["Westfall"].map == 1436 and byName["Duskwood"].map == 1431)
+local function poolNames(l) local t = {} for _, z in ipairs(WP.ZonePool(l)) do t[#t + 1] = z.name end table.sort(t) return table.concat(t, ", ") end
+T("pool at 1 = the three starting zones", poolNames(1) == "Dun Morogh, Elwynn Forest, Teldrassil", poolNames(1))
+T("pool at 9 adds Westfall, Loch Modan, Darkshore", #WP.ZonePool(9) == 6, poolNames(9))
+T("pool at 22 = 9 zones", #WP.ZonePool(22) == 9, poolNames(22))
+T("zone by name, partial and any case", WP.ZoneByName("stranglethorn") == byName["Stranglethorn Vale"] and WP.ZoneByName("DUSKWOOD") == byName["Duskwood"])
 
 -- XP table 1-59 complete and increasing
 local okxp = true
@@ -31,45 +30,33 @@ T("mage has no Sunken Temple warrior note", WP.ClassDungeonNote("Sunken Temple")
 T("mage display/color", WP.ClassDisplay() == "Mage" and WP.ClassColor() == "|cff3fc7eb")
 MOCK.class = { "Warrior", "WARRIOR", 1 }
 
--- Zone ranking with the route rule
+-- Zone ranking
 local N = WP.Navigator
-local E, W, WPL = byName["Elwynn Forest"], byName["Westfall"], byName["Western Plaguelands"]
-MOCK.level = 9
-local r = N.RankZones({ [1436] = 5000, [1429] = 1200 }, { [1436] = 6, [1429] = 3 })
-T("lvl 9: Elwynn first even with less XP than Westfall", r[1] and r[1].zone == E, r[1] and r[1].zone.name)
-T("lvl 9: Westfall still listed", r[2] and r[2].zone == W)
-T("lvl 9: only zones in LFG range", #r == 2, #r)
-r = N.RankZones({ [1436] = 0, [1429] = 1200 }, {})
-T("lvl 9: Elwynn first", r[1].zone == E)
-MOCK.level = 10
-r = N.RankZones({ [1436] = 800, [1429] = 3000 }, {})
-T("lvl 10: Westfall first even with less XP than Elwynn", r[1] and r[1].zone == W, r[1] and r[1].zone.name)
-r = N.RankZones({ [1436] = 0, [1429] = 3000 }, {})
-T("lvl 10: Westfall with nothing waiting doesn't jump ahead", r[1] and r[1].zone == E)
 MOCK.level = 52
 local m = {}
 for _, z in ipairs(WP.Zones) do m[z.map] = 100 end
-m[WPL.map] = 9000
-r = N.RankZones(m, {})
-T("lvl 52: XP ranking unchanged (most XP first)", r[1] and r[1].zone == WPL, r[1] and r[1].zone.name)
-local inRange = 0
-for _, z in ipairs(WP.Zones) do if 52 >= z.min and 52 <= z.max then inRange = inRange + 1 end end
-T("lvl 52: every 50-60 zone in range is ranked (11)", #r == inRange and inRange == 11, #r)
+m[byName["Western Plaguelands"].map] = 9000
+local r = N.RankZones(m, {})
+T("lvl 52: most XP first", r[1] and r[1].zone.name == "Western Plaguelands", r[1] and r[1].zone.name)
+T("lvl 52: Stranglethorn (28-50) not in pool", (function() for _, x in ipairs(r) do if x.zone.name == "Stranglethorn Vale" then return false end end return true end)())
+MOCK.level = 20
+WP.SetZoneLock(byName["Desolace"])
+r = N.RankZones({ [byName["Duskwood"].map] = 5000 }, {})
+T("lock goes first even outside its level range", r[1] and r[1].zone.name == "Desolace" and r[1].locked)
+WP.SetZoneLock(nil)
 
 -- Faction filter
 MOCK.faction = "Horde"
-local saveZ, saveR = {}, {}
+local saveZ = {}
 for i, z in ipairs(WP.Zones) do saveZ[i] = z end
-for i, z in ipairs(WP.Route) do saveR[i] = z end
 WP.FilterZonesForFaction()
-T("Horde: Alliance sections dropped", #WP.Zones == 0 and #WP.Route == 0)
+T("Horde: Alliance sections dropped", #WP.Zones == 0)
 for i, z in ipairs(saveZ) do WP.Zones[i] = z end
-for i, z in ipairs(saveR) do WP.Route[i] = z end
 MOCK.faction = "Alliance"
 WP.FilterZonesForFaction()
-T("Alliance: all sections kept", #WP.Zones == 16 and #WP.Route == 2)
+T("Alliance: all sections kept", #WP.Zones == 31)
 
--- Live Next list, Night Elf warrior arriving in Elwynn (stubbed quest data; real Navigator logic)
+-- Live Next list (stubbed quest data; real Navigator logic)
 do
   local QD, V = WP.QuestData, WP.Value
   local saved = {}
@@ -77,7 +64,7 @@ do
   local quests = {}   -- id -> { zone map, x, y, xp }
   local logQ = {}
   local function pt(q) return { map = q.map, x = q.x, y = q.y } end
-  stub(WP, "PlayerPos", function() return 1429, 0.42, 0.65 end) -- Goldshire
+  stub(WP, "PlayerPos", function() return MOCK.map, MOCK.x or 0.42, MOCK.y or 0.65 end) -- Goldshire
   stub(QD, "ReadLog", function() QD.log = logQ return logQ end)
   stub(QD, "Available", function()
     local out = {}
@@ -97,7 +84,7 @@ do
   stub(QD, "GenericOpen", function() return {} end)
   stub(V, "Path", function(id, from) return V.Yards(from, pt(quests[id])) end)
   stub(V, "IsElite", function() return false end)
-  local OFF = { [1429] = 0, [1436] = -1.2 } -- Westfall is west of Elwynn
+  local OFF = { [1429] = 0, [1436] = -1.2, [1431] = 0.2, [1426] = 4.0 } -- Westfall west, Duskwood south, Dun Morogh far
   stub(V, "Yards", function(a, b)
     if not (a and b and OFF[a.map] and OFF[b.map]) then return nil end
     local dx, dy = (a.x + OFF[a.map]) - (b.x + OFF[b.map]), a.y - b.y
@@ -115,6 +102,7 @@ do
   stub(WP.Boats, "Best", function() return nil end)
   local function run(lvl, setup)
     MOCK.level, MOCK.map = lvl, 1429
+    WarriorPathCharDB.forceInclude = WarriorPathCharDB.forceInclude or {}
     for k in pairs(quests) do quests[k] = nil end
     for i = #logQ, 1, -1 do logQ[i] = nil end
     setup()
@@ -132,31 +120,54 @@ do
     quests[202] = { map = 1436, x = 0.50, y = 0.30, xp = 850, area = 40 }
   end
 
+  local function stepMap(s) local d = s and (s.dest or s.point) return d and d.map end
+  local function has(steps, id) for _, s in ipairs(steps or {}) do if s.questID == id or (s.key and s.key:find(tostring(id))) then return true end end end
+
+  -- Night Elf at level 9 who hearthed to Goldshire
   local steps, err = run(9, stdQuests)
   T("NE lvl 9 in Goldshire: Next list builds", steps ~= nil, err)
-  local zs = hasZone(steps)
-  T("NE lvl 9: no 'Go to Westfall' yet (Elwynn work first)", not zs, zs and zs.title)
-  T("NE lvl 9: first step is an Elwynn quest", steps and steps[1] and steps[1].point and steps[1].point.map == 1429, firstKind(steps))
+  T("NE lvl 9: first step is an Elwynn quest (nearby beats far)", stepMap(steps and steps[1]) == 1429, firstKind(steps))
+  T("NE lvl 9: no forced move while Elwynn has work", not (hasZone(steps) and hasZone(steps).forced))
 
-  steps, err = run(10, stdQuests)
-  T("NE lvl 10: Next list builds", steps ~= nil, err)
-  zs = hasZone(steps)
-  T("NE lvl 10, log empty: move to Westfall is forced", zs and zs.forced and zs.zone.name == "Westfall")
-  local d1 = steps and steps[1] and (steps[1].dest or steps[1].point)
-  T("NE lvl 10, log empty: first step takes you to Westfall", d1 and d1.map == 1436, firstKind(steps))
-  T("NE lvl 10: travel step names the route handoff", zs and zs.sub and zs.sub:find("Route: Elwynn Forest 1%-10 done") ~= nil, zs and zs.sub)
-
-  steps, err = run(10, function()
-    stdQuests()
-    quests[103] = { map = 1429, x = 0.45, y = 0.62, xp = 400, area = 12 }
-    logQ[1] = { id = 103, title = "Quest 103", complete = false }
+  -- Dwarf who started in Elwynn instead of Dun Morogh
+  steps, err = run(1, function()
+    quests[301] = { map = 1429, x = 0.48, y = 0.40, xp = 80, area = 12, qlvl = 1 }   -- Northshire
+    quests[302] = { map = 1426, x = 0.29, y = 0.71, xp = 90, area = 1, qlvl = 1 }    -- Coldridge Valley, far away
   end)
-  T("NE lvl 10 with an Elwynn quest in log: list builds", steps ~= nil, err)
-  zs = hasZone(steps)
-  T("NE lvl 10 with log work: Westfall step offered but not forced first", zs and not zs.forced and steps[1] ~= zs, firstKind(steps))
+  T("Dwarf lvl 1 in Elwynn: list builds", steps ~= nil, err)
+  T("Dwarf lvl 1 in Elwynn: Elwynn quest first, not Dun Morogh", steps and steps[1] and steps[1].questID == 301 or (steps and stepMap(steps[1]) == 1429), firstKind(steps))
+
+  -- Quests in another pool zone are offered (Westfall at 10 while standing in Elwynn)
+  steps = run(10, stdQuests)
+  T("lvl 10: Westfall pickups are in the list", has(steps, 201))
+  T("lvl 10: Elwynn pickups too", has(steps, 101))
+
+  -- Zone lock
+  WP.SetZoneLock(WP.ZoneByName("duskwood"))
+  steps, err = run(20, function()
+    stdQuests()
+    quests[401] = { map = 1431, x = 0.74, y = 0.46, xp = 1500, area = 10, qlvl = 20 }
+  end)
+  T("lock Duskwood at 20 from Elwynn: list builds", steps ~= nil, err)
+  local zs = hasZone(steps)
+  T("lock: forced move to Duskwood", zs and zs.forced and zs.zone.name == "Duskwood", zs and zs.zone.name)
+  T("lock: Elwynn pickups left out", not has(steps, 101) and not has(steps, 102))
+  T("lock: travel step says it's your lock", zs and zs.sub:find("You locked this zone") ~= nil)
+  WP.SetZoneLock(nil)
+  steps = run(20, function() stdQuests(); quests[401] = { map = 1431, x = 0.74, y = 0.46, xp = 1500, area = 10, qlvl = 20 } end)
+  T("unlocked: Elwynn pickups back", has(steps, 101))
+
+  -- A quest in your log that sends you to another zone is followed there
+  steps = run(12, function()
+    stdQuests()
+    logQ[1] = { id = 201, title = "Quest 201", complete = true }
+  end)
+  T("log quest turned in in Westfall: turn-in step points to Westfall", (function()
+    for _, s in ipairs(steps or {}) do if s.kind == "TURNIN" and s.questID == 201 then return stepMap(s) == 1436 end end end)())
 
   for i = #saved, 1, -1 do local s = saved[i] s[1][s[2]] = s[3] end
 end
+
 
 -- Self-timed flights
 do
