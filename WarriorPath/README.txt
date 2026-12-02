@@ -86,8 +86,9 @@ WHAT IT DOES
   And when Questie's only reason for "not available" is your race while the quest's own race data includes
   your race, that "no" is ignored (WarriorPath still checks level, prerequisites and the rest itself).
   Ctrl+click a step to lock the arrow on it
-  (Ctrl+click again to release). Alt+click to skip it: a PICK UP stays skipped on this
-  character until your next level, other steps until you log out or /reload.
+  (Ctrl+click again to release). Alt+click to skip it: a PICK UP is saved on this character - if the
+  data says you already meet its level it stays skipped until you restore it (Skipped tab), otherwise it
+  comes back at your next level. Other steps stay skipped until you log out or /reload.
   Hover a step for details (dungeon prep quests, warrior chain, how to get there).
 - Too high for you: a quest 3+ levels above you is held - listed at the bottom as "(too high)", never
   the arrow target or a detour, not counted in zone XP (but still listed for every zone that fits your

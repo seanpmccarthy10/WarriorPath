@@ -1021,21 +1021,29 @@ function N.Lock(key)
   N.Refresh()
 end
 
--- A skipped PICK UP is saved on this character until your next level, because a quest its giver
--- doesn't offer usually stays that way until a level unlocks it. Other skips last the session.
+-- A skipped PICK UP is saved on this character. If the data says you already meet its required level,
+-- a new level can't be why it's missing, so it stays skipped until you restore it. Only a quest whose
+-- required level is above the level you skipped it at, or that has no required level in the data, comes
+-- back at your next level. Other skips last the session.
 local function savedSkips()
   WarriorPathCharDB = WarriorPathCharDB or {}
   WarriorPathCharDB.skipPickup = WarriorPathCharDB.skipPickup or {}
   return WarriorPathCharDB.skipPickup
 end
+local function keepsPastLevelUp(e)
+  return e.rl and e.rl <= (e.lvl or 0)
+end
+-- returns "restore" (stays until you restore it), the level it comes back at, or nil (not saved)
 function N.SkipSavedUntil(key)
   local e = savedSkips()[key]
-  return e and (e.lvl or 0) + 1
+  if not e then return nil end
+  if keepsPastLevelUp(e) then return "restore" end
+  return (e.lvl or 0) + 1
 end
 function N.LoadSkips()
   local db, lvl = savedSkips(), UnitLevel("player")
   for key, e in pairs(db) do
-    if e.lvl == lvl then WP.sessionSkip[key] = e.title or key else db[key] = nil end
+    if keepsPastLevelUp(e) or e.lvl == lvl then WP.sessionSkip[key] = e.title or key else db[key] = nil end
   end
 end
 function N.ClearSavedSkips()
@@ -1045,7 +1053,10 @@ function N.ClearSavedSkips()
 end
 WP.On("PLAYER_LOGIN", function() N.LoadSkips() end)
 WP.On("PLAYER_LEVEL_UP", function(_, newLevel)
-  local n = N.ClearSavedSkips()
+  local db, n = savedSkips(), 0
+  for key, e in pairs(db) do
+    if not keepsPastLevelUp(e) then db[key] = nil; WP.sessionSkip[key] = nil; n = n + 1 end
+  end
   if n > 0 then
     WP.Print("level %s: %d skipped pickup%s back in the list.", tostring(newLevel), n, n == 1 and " is" or "s are")
     WP.RequestRefresh(0.5)
@@ -1056,7 +1067,8 @@ function N.Skip(step)
   if not step then return end
   WP.sessionSkip[step.key] = step.title or step.key
   if step.kind == "PICKUP" then
-    savedSkips()[step.key] = { lvl = UnitLevel("player"), title = step.title or step.key }
+    savedSkips()[step.key] = { lvl = UnitLevel("player"), title = step.title or step.key,
+      rl = step.questID and WP.QuestData.RequiredLevel(step.questID) or nil }
   end
   if N.locked == step.key then N.locked = nil end
   N.Refresh()
@@ -1067,7 +1079,9 @@ function N.SkipCurrent()
   if not t then WP.Print("nothing to skip.") return end
   N.Skip(t)
   local untilLvl = N.SkipSavedUntil(t.key)
-  if untilLvl then
+  if untilLvl == "restore" then
+    WP.Print("skipping '%s' on this character (you meet its level already). Restore it from the Skipped tab or /wpath unskip.", t.title)
+  elseif untilLvl then
     WP.Print("skipping '%s' until level %d. Restore it from the Skipped tab or /wpath unskip.", t.title, untilLvl)
   else
     WP.Print("skipping '%s' this session. Restore it from the Skipped tab or /wpath unskip.", t.title)

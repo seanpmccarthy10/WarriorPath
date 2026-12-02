@@ -808,6 +808,12 @@ local function hostileMinLevel(npcs)
   return best, who
 end
 
+-- the quest's required level from the data, or nil when the data has none
+function QD.RequiredLevel(id)
+  local rl = QDB and safe(QDB.requiredLevel, id)
+  if type(rl) == "number" and rl > 0 then return rl end
+end
+
 function QD.ReadyLevel(id, entry)
   if not QDB then return nil end
   local groups = objectiveGroups(id)

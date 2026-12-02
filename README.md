@@ -46,7 +46,7 @@ Type `/wpath help` in game.
 - The **Zone** button next to the tabs picks a zone to stay in (Auto = the best zone for your level).
 - **Party mode** is automatic in a group. If you both run WarriorPath, quests your partner has that you can pick up show as pickups ("party: Sean has it"), and missing prerequisites show as "unlocks …". **PARTY** rows at the top of the list show quests someone in the group doesn't have; Ctrl+click one to share it. `/wpath party` lists everything.
 - **Ctrl+click** a step to lock the arrow on it.
-- **Alt+click** a step to skip it. A skipped PICK UP stays skipped on that character until your next level (handy for a quest the giver doesn't actually offer); other skips last until you log out or `/reload`.
+- **Alt+click** a step to skip it. A skipped PICK UP is saved on that character: if the quest data says you already meet its level (a quest the giver doesn't actually offer), it stays skipped until you restore it from the Skipped tab; otherwise it comes back at your next level. Other skips last until you log out or `/reload`.
 - Hold **Shift** while talking to an NPC to pause auto accept and turn-in.
 
 If Questie's or Leatrix Plus's own auto-accept is also turned on, turn one of them off to avoid doubled actions.

@@ -568,7 +568,8 @@ local function buildSkipped()
     any = true
     local untilLvl = N.SkipSavedUntil(key)
     list[#list + 1] = { text = "   " .. (type(titleText) == "string" and titleText or key)
-        .. (untilLvl and ("  |cff888888until level " .. untilLvl .. "|r") or ""), right = "restore",
+        .. (untilLvl == "restore" and "  |cff888888until you restore it|r"
+          or untilLvl and ("  |cff888888until level " .. untilLvl .. "|r") or ""), right = "restore",
       onClick = function() N.Unskip(key) end }
   end
   if not any then list[#list + 1] = { text = "   |cff888888none|r" } end
