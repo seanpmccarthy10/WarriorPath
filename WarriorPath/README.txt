@@ -1,0 +1,101 @@
+WarriorPath 2.1.0 - free 1-60 leveling guide for WoW Forever, any class (Alliance zones so far)
+
+ZONE SECTIONS + CLASSES (2.0)
+- Zones live in Zones\<Faction>\, one file per zone section (Zones\Zones.lua explains the fields).
+  Built so far: Elwynn Forest 1-10, Westfall 10-16, and the 50-60 zones from 1.9.0.
+- Route: the section for your level is where the guide sends you while it has worthwhile quests.
+  At the top of its band (Elwynn: level 10) you're sent on to the next section (Westfall) once the
+  quests in your log are done; quests on the way are still fitted in. Where the route has no section
+  yet (16-50 for now), zones are ranked by the XP waiting there, as in 1.9.0.
+- Coming from another starting zone (e.g. a Night Elf at level 9): the route goes by your level and
+  where you are, not your race. Set your hearthstone at the Lion's Pride Inn in Goldshire first.
+- Any class: class quests come from QuestieDB, and the trainer reminder looks for your own class's
+  trainers. Classes\Warrior.lua keeps the warrior extras (Sunken Temple warrior chain note).
+- XP per level now covers 1-59 (Forever table). Level ranges are Forever's Looking For Group ranges.
+
+
+HOW IT PICKS WHAT TO DO (1.2 - real data only, nothing guessed)
+- XP: the game's own reward XP for quests in your log; otherwise QuestieDB's Forever XP table (real
+  player data). If neither has it, the quest shows "XP unknown" and isn't ranked or filtered.
+- Cost: real map distance (giver -> unfinished objectives -> turn-in). Once WarriorPath has learned
+  YOUR pace (your speed, time per kill, per item looted, per object), cost becomes minutes at your pace.
+  Until then it ranks by XP and distance only. Progress shows in the panel header and /wpath status.
+- Dungeons are ranked once you've done a run: your own run time and XP are recorded when you leave.
+- Steps it can't measure honestly (other continent, unknown XP, dungeons with no run data) are listed
+  below the ranked ones, never guessed.
+- Balanced filter: quests under 60% of the typical XP-per-cost available to you right now are skipped
+  (needs 5+ quests with known values to judge). See them with reasons in the Skipped tab.
+- Elite quests only show when you're in a group.
+- Directions: hearth (if it lands you closer) -> flight -> Menethil/Theramore boat -> flight -> ride,
+  using flight paths you've actually learned. Open any flight master's map once so it learns them.
+- Quest rewards: when there's a choice, WarriorPath leaves it to you.
+
+HUB SWEEPS, MAP PINS, STATS (1.4)
+- Hub sweep: when worthwhile pickups/turn-ins are clustered around you (each within 150 yards of you
+  or of another stop), they're done first, nearest-next, before you leave. Quests at the same NPC are
+  one stop ("Muigin: turn in 1, pick up 2"). Rows show "hub 1/4". /wpath sweep toggles it.
+- Map pins: your next stops are numbered pins on the world map and minimap (color = step type;
+  hover for details). /wpath pins toggles them. Needs Questie loaded (uses its HereBeDragons library).
+- Blizzard waypoint: the current target is set as the game's own waypoint (WaypointUI shows it). If
+  you placed a waypoint yourself, WarriorPath leaves it alone. /wpath waypoint toggles it.
+- Stats tab / /wpath stats: this session's XP (quests vs kills), XP per hour, time to next level and
+  to 60 at that rate, rested XP, and active time per level. All measured; AFK time isn't counted.
+
+BOATS (1.5)
+- WoW Forever's boats are part of the travel math: Stormwind Harbor <-> Auberdine, Menethil <-> Theramore,
+  the Menethil -> Southshore -> Auberdine loop, Booty Bay <-> Ratchet, and Steamwheedle Port (Tanaris)
+  <-> Powderfuse Port (Riverglades).
+- Dock positions come from Questie's dock NPCs (Stormwind Harbor, Southshore, Ratchet, Booty Bay) and
+  published coordinates (Steamwheedle, Powderfuse). Menethil, Auberdine and Theramore are learned the
+  first time you ride from/to them.
+- Every boat trip you take is timed (wait at the dock included). Once a route is timed, quests across
+  the water get a real cost and are ranked alongside everything else. Before that they're listed with
+  the boat to take, below the ranked steps.
+
+PANEL
+- Tabs: Next (every step, scroll with the mouse wheel), Plan 50-60 (projected route by zone and
+  dungeon, with the level you'd reach), Drop (quests in your log worth abandoning, with reasons),
+  Skipped (restore anything), Done (turn-in history), Stats (session stats).
+- A quest on the Drop list is never recommended: it's shown at the bottom of Next as "(drop?)".
+  Elite quests in your log aren't ranked while you're solo.
+- Drop suggestions: failed quests, gray quests (the game cuts their XP), dungeon quests you've
+  out-levelled, elite quests while solo, and - once your pace is learned - quests under 30% of the
+  typical XP-per-effort. A quest whose chain is worth finishing or leads to a dungeon quest isn't
+  suggested. Ctrl+click opens the game's own Abandon confirmation; Alt+click = keep it.
+- Drag the bottom-right corner to resize. Drag the arrow or the panel to move it.
+
+WHAT IT DOES
+- Arrow (top of screen) pointing at your next step, with distance. Green = you're facing it.
+- Step list under the arrow: TURN IN / DO / PICK UP / DUNGEON / TRAIN / TRAVEL.
+  Plain clicks do nothing (hover a step to read it). Ctrl+click a step to lock the arrow on it
+  (Ctrl+click again to release). Alt+click to skip it this session.
+  Hover a step for details (dungeon prep quests, warrior chain, how to get there).
+- It works out the next step from your real quest log, what you've completed, and QuestieDB's
+  Forever quest data (givers, objectives, turn-ins, prerequisites). It is not a fixed script, so
+  quests you've already done or skipped never show up.
+- Plan tab time to 60 (1.8): once your pace is learned, adds up each quest's riding (giver -> objectives ->
+  turn-in) at your speed + its kills/loot/objects at your measured times, riding between quests (under
+  1000 yd), and your own dungeon run times. Flights, boats, dungeons you haven't run and quests with no
+  timeable path are listed as "not counted yet" instead of guessed. Your XP/hour estimate is shown below it.
+- Flight times: every flight you take is timed (take-off to landing) and kept per route; the Plan tab
+  uses your own timings for flights between quests and zones. Until a route has been flown once, a trip
+  that needs it is listed as "not counted yet". Frequent Flier = 20% faster. /wpath flights shows them.
+- Zone plan: ranks the 50-60 zones by how many quests you can still pick up there.
+- Dungeons: recommends one when you hold or can grab 2+ of its quests, tells you where to pick them up,
+  and points to the entrance. Dungeon quests get priority (Forever gives dungeon quests big XP).
+- Warrior: flags warrior class quests, and reminds you to visit a Warrior Trainer when you've levelled
+  since your last visit.
+- Auto accept + auto turn-in. Quests with a choice of rewards wait for you. Never auto-pays gold.
+  Hold SHIFT when talking to an NPC to pause automation.
+- Learns locations as you play (where you got / turned in / progressed a quest) for brand-new
+  Forever quests QuestieDB doesn't know yet.
+
+COMMANDS: /wpath help
+  /wpath steps (full list), /wpath skipped, /wpath plan, /wpath zones, /wpath dungeons, /wpath skip, /wpath unskip, /wpath auto,
+  /wpath lock, /wpath list, /wpath scale 0.9, /wpath status, /wpath rescan
+
+NOTES
+- Needs QuestieDB (you have it) for quest locations. Without it, it still runs from your quest log.
+- If Questie's or Leatrix Plus's own auto-accept is also on, turn one of them off to avoid doubled actions.
+- Blackmaw Hold and Shaper's Terrace have no published entrance coordinates; the arrow uses the zone's flight master.
+- Map table and quest data come from QuestieDB (GPL-3.0).

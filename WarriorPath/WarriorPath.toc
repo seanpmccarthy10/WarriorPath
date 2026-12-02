@@ -1,0 +1,31 @@
+## Interface: 16001
+## Title: WarriorPath |cffc79c6e(1-60)|r
+## Notes: Free leveling guide for WoW Forever, any class: arrow, next steps, zone route by sections, dungeon plan, auto quest accept/turn-in.
+## Author: Sean (built with Claude)
+## Version: 2.1.0
+## Category: Quests
+## OptionalDeps: QuestieDB, Questie
+## SavedVariables: WarriorPathDB
+## SavedVariablesPerCharacter: WarriorPathCharDB
+## IconTexture: Interface\Icons\Ability_Warrior_BattleShout
+
+ZoneMap.lua
+Core.lua
+Data.lua
+Zones\Zones.lua
+Zones\Alliance\ElwynnForest_01_10.lua
+Zones\Alliance\Westfall_10_16.lua
+Zones\Alliance\Zones_50_60.lua
+Classes\Classes.lua
+Classes\Warrior.lua
+QuestData.lua
+Pace.lua
+Value.lua
+Boats.lua
+Travel.lua
+Navigator.lua
+Plan.lua
+Stats.lua
+Pins.lua
+UI.lua
+AutoQuest.lua

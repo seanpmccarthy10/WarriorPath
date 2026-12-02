@@ -1,1 +1,80 @@
 # WarriorPath
+
+A free leveling guide addon for **WoW Forever**, in the style of RestedXP: an arrow that points to your next step, a step list telling you what to do, and automatic quest accept and turn-in.
+
+- **Any class.** Class quests and trainer reminders follow your own class. Warriors get a few extras.
+- **Zone route by sections.** Alliance: Elwynn Forest 1–10 → Westfall 10–16 so far, plus the 50–60 zones. Levels with no section yet fall back to the zone with the most XP waiting for you.
+- **Real data only, nothing guessed.** Quest locations and XP come from QuestieDB and the game itself. Travel times, kill times and flight times are learned from your own play. Anything that can't be measured is shown as unknown instead of estimated.
+- **Plan tab:** a projected route to 60. Once your pace is learned, it also shows a time to 60.
+
+## Requirements
+
+- WoW Forever on Windows.
+- The **QuestieDB** addon (the database Questie uses) for quest locations. Questie itself is optional; it adds map pins. Without QuestieDB, WarriorPath still runs from your quest log only.
+
+## Install
+
+### One command (PowerShell)
+
+Close WoW, open **PowerShell** from the Start menu, and paste:
+
+```powershell
+irm https://raw.githubusercontent.com/seanpmccarthy10/WarriorPath/main/install.ps1 | iex
+```
+
+The command finds your `World of Warcraft\_forever_` folder and installs the latest release into `Interface\AddOns\WarriorPath`. Run the same command again later to update. Your settings and learned data are kept.
+
+If your game is installed somewhere unusual, give the folder:
+
+```powershell
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/seanpmccarthy10/WarriorPath/main/install.ps1))) -Path "D:\Games\World of Warcraft"
+```
+
+If Windows says access is denied, open PowerShell with **Run as administrator** and try again.
+
+> You can read [`install.ps1`](install.ps1) before running it. It only downloads this repo's release zip and copies the `WarriorPath` folder into your AddOns folder.
+
+### Manual
+
+1. Download the latest `WarriorPath-vX.Y.Z.zip` from [Releases](../../releases).
+2. Unzip it into `World of Warcraft\_forever_\Interface\AddOns\`, so that you end up with `AddOns\WarriorPath\WarriorPath.toc`.
+3. Restart the game.
+
+## Use
+
+Type `/wpath help` in game.
+
+- **Plain click** on a step does nothing. Hover over it for details.
+- **Ctrl+click** a step to lock the arrow on it.
+- **Alt+click** a step to skip it.
+- Hold **Shift** while talking to an NPC to pause auto accept and turn-in.
+
+If Questie's or Leatrix Plus's own auto-accept is also turned on, turn one of them off to avoid doubled actions.
+
+## Adding a zone section
+
+Each zone is one file in `WarriorPath/Zones/<Faction>/`. See `WarriorPath/Zones/Zones.lua` for the fields, and add the new file to `WarriorPath.toc`. A section only holds zone-level facts: the level range from the game's Looking For Group tool, the route band, the hub, and the next zone. Which quests to do there is worked out live.
+
+Class extras go in `WarriorPath/Classes/` (see `Warrior.lua`).
+
+## Tests
+
+```
+pip install lupa
+python tests/run.py
+```
+
+These are offline checks against a mock WoW API. They run on every push.
+
+## Releasing (maintainer)
+
+```
+git tag v2.1.0
+git push origin v2.1.0
+```
+
+GitHub Actions runs the tests, zips the `WarriorPath` folder, and publishes the release that the installer downloads.
+
+## License
+
+GPL-3.0 (see [LICENSE](LICENSE)). The zone map table and quest data come from QuestieDB, which is also GPL-3.0.

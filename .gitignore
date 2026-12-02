@@ -1,0 +1,5 @@
+# Personal flight-time tables (third-party data) never go in this repo
+FlightTimes.lua
+WarriorPath_FlightTimes/
+*.zip
+__pycache__/
