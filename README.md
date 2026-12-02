@@ -68,12 +68,10 @@ These are offline checks against a mock WoW API. They run on every push.
 
 ## Releasing (maintainer)
 
-```
-git tag v2.1.0
-git push origin v2.1.0
-```
+1. Bump `## Version` in `WarriorPath/WarriorPath.toc` and `WP.version` in `WarriorPath/Core.lua`, then push.
+2. On GitHub: **Releases → Draft a new release**, create the tag (e.g. `v2.2.0`) and click **Publish**.
 
-GitHub Actions runs the tests, zips the `WarriorPath` folder, and publishes the release that the installer downloads.
+GitHub Actions runs the tests and attaches `WarriorPath-<tag>.zip` to the release. The installer downloads that zip.
 
 ## License
 

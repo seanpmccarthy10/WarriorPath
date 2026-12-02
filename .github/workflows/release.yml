@@ -3,8 +3,9 @@ name: Test and release
 on:
   push:
     branches: [main]
-    tags: ["v*"]
   pull_request:
+  release:
+    types: [published]
 
 permissions:
   contents: write
@@ -20,15 +21,17 @@ jobs:
       - run: pip install lupa
       - run: python tests/run.py
 
-  release:
-    if: startsWith(github.ref, 'refs/tags/v')
+  # When you publish a release on GitHub (Releases -> Draft a new release -> tag vX.Y.Z -> Publish),
+  # this attaches WarriorPath-vX.Y.Z.zip to it. The installer downloads that zip.
+  package:
+    if: github.event_name == 'release'
     needs: test
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - name: Build zip
-        run: zip -r "WarriorPath-${GITHUB_REF_NAME}.zip" WarriorPath
-      - name: Publish release
+        run: zip -r "WarriorPath-${{ github.event.release.tag_name }}.zip" WarriorPath
+      - name: Attach to release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" "WarriorPath-${GITHUB_REF_NAME}.zip" --title "WarriorPath $GITHUB_REF_NAME" --generate-notes
+        run: gh release upload "${{ github.event.release.tag_name }}" "WarriorPath-${{ github.event.release.tag_name }}.zip" --clobber
