@@ -14,29 +14,47 @@ A free leveling guide addon for **WoW Forever**, in the style of RestedXP: an ar
 
 ## Install
 
-### One command (PowerShell)
+The repo is private. Ask Sean to add your GitHub account as a collaborator, then accept the invite from your GitHub email or notifications.
 
-Close WoW, open **PowerShell** from the Start menu, and paste:
+### One-time setup
+
+Open **PowerShell** from the Start menu and run:
 
 ```powershell
-irm https://raw.githubusercontent.com/seanpmccarthy10/WarriorPath/main/install.ps1 | iex
+winget install --id GitHub.cli
 ```
 
-The command finds your `World of Warcraft\_forever_` folder and installs the latest release into `Interface\AddOns\WarriorPath`. Run the same command again later to update. Your settings and learned data are kept.
-
-If your game is installed somewhere unusual, give the folder:
+Close and reopen PowerShell, then run:
 
 ```powershell
-& ([scriptblock]::Create((irm https://raw.githubusercontent.com/seanpmccarthy10/WarriorPath/main/install.ps1))) -Path "D:\Games\World of Warcraft"
+gh auth login
+```
+
+Choose **GitHub.com**, then **Login with a web browser**, and sign in with the account that was invited.
+
+### Install or update
+
+Close WoW, then run this in PowerShell:
+
+```powershell
+gh api repos/seanpmccarthy10/WarriorPath/contents/install.ps1 -H "Accept: application/vnd.github.raw" | Out-String | iex
+```
+
+It finds your `World of Warcraft\_forever_` folder and installs the latest release into `Interface\AddOns\WarriorPath`. Run the same command again later to update. Your settings and learned data are kept.
+
+If your game is installed somewhere unusual, run this first and then the command above:
+
+```powershell
+$WarriorPathGame = "D:\Games\World of Warcraft"
 ```
 
 If Windows says access is denied, open PowerShell with **Run as administrator** and try again.
 
-> You can read [`install.ps1`](install.ps1) before running it. It only downloads this repo's release zip and copies the `WarriorPath` folder into your AddOns folder.
+> You can read [`install.ps1`](install.ps1) before running it. It only downloads this repo's release zip with your own GitHub sign-in and copies the `WarriorPath` folder into your AddOns folder.
 
 ### Manual
 
-1. Download the latest `WarriorPath-vX.Y.Z.zip` from [Releases](../../releases).
+1. Download the latest `WarriorPath-vX.Y.Z.zip` from this repo's Releases page.
 2. Unzip it into `World of Warcraft\_forever_\Interface\AddOns\`, so that you end up with `AddOns\WarriorPath\WarriorPath.toc`.
 3. Restart the game.
 

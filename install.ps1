@@ -1,18 +1,22 @@
 <#
   WarriorPath installer for WoW Forever (Windows).
 
-  Finds your WoW Forever folder (...\World of Warcraft\_forever_), downloads the latest WarriorPath release
-  from GitHub, and puts it in Interface\AddOns\WarriorPath, replacing any older copy. Your settings and
-  learned data are kept: WoW stores those in the WTF folder, not in the addon folder.
+  The repo is private: you need to be added as a collaborator, and to be signed in to GitHub CLI.
+  One-time setup (PowerShell):
+    winget install --id GitHub.cli
+    gh auth login            (choose GitHub.com, then "Login with a web browser")
+  Then, to install or update:
+    gh api repos/seanpmccarthy10/WarriorPath/contents/install.ps1 -H "Accept: application/vnd.github.raw" | Out-String | iex
 
-  One-line install (PowerShell):
-    irm https://raw.githubusercontent.com/seanpmccarthy10/WarriorPath/main/install.ps1 | iex
+  It finds your WoW Forever folder (...\World of Warcraft\_forever_), downloads the latest WarriorPath
+  release (or the latest code if no release is published), and puts it in Interface\AddOns\WarriorPath,
+  replacing any older copy. Your settings and learned data are kept: WoW stores those in the WTF folder.
 
-  If your game is somewhere the script can't find, give the path:
-    & ([scriptblock]::Create((irm https://raw.githubusercontent.com/seanpmccarthy10/WarriorPath/main/install.ps1))) -Path "D:\Games\World of Warcraft"
+  If your game is somewhere the script can't find, set the path first:
+    $WarriorPathGame = "D:\Games\World of Warcraft"
 #>
 param(
-  [string]$Path,
+  [string]$Path = $WarriorPathGame,
   [string]$Repo = "seanpmccarthy10/WarriorPath"
 )
 
@@ -65,17 +69,32 @@ $tmp = Join-Path ([IO.Path]::GetTempPath()) ("WarriorPath_" + [guid]::NewGuid().
 New-Item -ItemType Directory -Path $tmp | Out-Null
 try {
   $zip = Join-Path $tmp 'WarriorPath.zip'
+  if (-not (Get-Command gh -ErrorAction SilentlyContinue)) {
+    throw "GitHub CLI (gh) isn't installed. Run: winget install --id GitHub.cli   then: gh auth login"
+  }
+  $token = (& gh auth token 2>$null | Out-String).Trim()
+  if (-not $token) { throw "You're not signed in to GitHub CLI. Run: gh auth login" }
+  $headers = @{ 'Authorization' = "Bearer $token"; 'User-Agent' = 'WarriorPath-installer'; 'X-GitHub-Api-Version' = '2022-11-28' }
   $source = $null
   try {
-    $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases/latest" -Headers @{ 'User-Agent' = 'WarriorPath-installer' }
+    $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases/latest" -Headers $headers
     $asset = $rel.assets | Where-Object { $_.name -like 'WarriorPath*.zip' } | Select-Object -First 1
     if ($asset) {
-      Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $zip -UseBasicParsing
+      $h = $headers.Clone(); $h['Accept'] = 'application/octet-stream'
+      Invoke-WebRequest -Uri $asset.url -Headers $h -OutFile $zip -UseBasicParsing
       $source = "release $($rel.tag_name)"
     }
-  } catch { }
+  } catch {
+    if ($_.Exception.Response -and [int]$_.Exception.Response.StatusCode -eq 404) {
+      # no release yet - or no access; the next request tells which
+    } else { throw }
+  }
   if (-not $source) {
-    Invoke-WebRequest -Uri "https://github.com/$Repo/archive/refs/heads/main.zip" -OutFile $zip -UseBasicParsing
+    try {
+      Invoke-WebRequest -Uri "https://api.github.com/repos/$Repo/zipball/main" -Headers $headers -OutFile $zip -UseBasicParsing
+    } catch {
+      throw "Couldn't download $Repo. Make sure you accepted the collaborator invite (check your GitHub email) and that 'gh auth login' used that account."
+    }
     $source = "latest code on the main branch (no release published yet)"
   }
   Write-Host "Downloaded $source."
