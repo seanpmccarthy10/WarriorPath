@@ -273,3 +273,36 @@ do
   C_Map = savedMap
   UiMapPoint = savedUMP
 end
+
+-- Zone dropdown: Auto, zones that fit your level (most XP waiting first), then the rest; picking locks
+do
+  local UI = WP.UI
+  MOCK.level = 52
+  local byName2 = {}
+  for _, z in ipairs(WP.Zones) do byName2[z.name] = z end
+  local savedRank = WP.Navigator.zoneRanking
+  WP.Navigator.zoneRanking = { { zone = byName2["Western Plaguelands"], xp = 9000 }, { zone = byName2["Burning Steppes"] or byName2["Western Plaguelands"], xp = 100 } }
+  WP.SetZoneLock(nil)
+  local items = UI.ZoneMenuItems()
+  T("zone menu: Auto first, checked when nothing is locked", items[1] and items[1].zone == nil and items[1].checked)
+  local idx, firstPool, sawOther, elwynnIdx, otherHeaderIdx = {}, nil, false, nil, nil
+  for i, it in ipairs(items) do
+    if it.header and it.text:find("Fits your level %(52%)") then firstPool = items[i + 1] end
+    if it.header and it.text == "Other zones" then otherHeaderIdx = i end
+    if it.zone == byName2["Elwynn Forest"] then elwynnIdx = i end
+    if it.zone then idx[it.zone] = i end
+  end
+  T("zone menu: the zone with the most XP waiting heads 'fits your level'", firstPool and firstPool.zone == byName2["Western Plaguelands"], firstPool and firstPool.text)
+  T("zone menu: XP waiting is shown", firstPool and firstPool.text:find("9.0k XP waiting", 1, true) ~= nil, firstPool and firstPool.text)
+  T("zone menu: Elwynn is under 'Other zones' at 52", elwynnIdx and otherHeaderIdx and elwynnIdx > otherHeaderIdx)
+  local n = 0 for _ in pairs(idx) do n = n + 1 end
+  T("zone menu: every zone is listed once", n == #WP.Zones, n)
+  UI.SetZone(byName2["Elwynn Forest"])
+  T("picking Elwynn locks it", WP.LockedZone() == byName2["Elwynn Forest"])
+  items = UI.ZoneMenuItems()
+  T("menu shows Elwynn checked, Auto not", items[idx[byName2["Elwynn Forest"]]].checked and not items[1].checked)
+  UI.SetZone(nil)
+  T("picking Auto unlocks", WP.LockedZone() == nil)
+  WP.FinishJobs()
+  WP.Navigator.zoneRanking = savedRank
+end

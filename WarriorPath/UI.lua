@@ -87,6 +87,123 @@ local function getRow(i)
   return b
 end
 
+---------------------------------------------------------------------------
+-- Zone dropdown (the "Zone" button by the tabs): Auto, the zones that fit your level (with the XP
+-- waiting there), then every other zone. Picking one locks the guide there, like /wpath zone <name>.
+---------------------------------------------------------------------------
+function UI.SetZone(z)
+  local was = WP.LockedZone()
+  WP.SetZoneLock(z)
+  if z then WP.Print("locked on %s: the guide stays there until you pick Auto (or /wpath zone).", z.name)
+  elseif was then WP.Print("zone lock on %s removed - back to the best zone for your level.", was.name) end
+  WP.RequestRefresh(0)
+end
+
+-- { text, zone (nil = Auto), checked, header = true for section titles }
+function UI.ZoneMenuItems()
+  local lvl = UnitLevel("player")
+  local lock = WP.LockedZone()
+  local xpByZone = {}
+  for _, r in ipairs((WP.Navigator and WP.Navigator.zoneRanking) or {}) do xpByZone[r.zone] = r.xp end
+  local out = { { text = "Auto - the best zone for your level", checked = lock == nil } }
+  local pool, other = {}, {}
+  for _, z in ipairs(WP.Zones) do
+    if z.map then
+      if lvl >= z.min and lvl <= z.max then pool[#pool + 1] = z else other[#other + 1] = z end
+    end
+  end
+  table.sort(pool, function(a, b)
+    local xa, xb = xpByZone[a] or 0, xpByZone[b] or 0
+    if xa ~= xb then return xa > xb end
+    return a.name < b.name
+  end)
+  table.sort(other, function(a, b) if a.min ~= b.min then return a.min < b.min end return a.name < b.name end)
+  local V = WP.Value
+  if #pool > 0 then
+    out[#out + 1] = { header = true, text = ("Fits your level (%d)"):format(lvl) }
+    for _, z in ipairs(pool) do
+      local xp = xpByZone[z]
+      out[#out + 1] = { zone = z, checked = lock == z,
+        text = ("%s  |cff888888%d-%d%s|r"):format(z.name, z.min, z.max,
+          (xp and xp > 0 and V) and ("  " .. V.Short(xp) .. " XP waiting") or "") }
+    end
+  end
+  if #other > 0 then
+    out[#out + 1] = { header = true, text = "Other zones" }
+    for _, z in ipairs(other) do
+      out[#out + 1] = { zone = z, checked = lock == z, text = ("|cffaaaaaa%s  %d-%d|r"):format(z.name, z.min, z.max) }
+    end
+  end
+  return out
+end
+
+local zoneBtn, zoneMenu
+local MENU_ROWS = 20
+local function showZoneMenu()
+  if not zoneMenu then
+    zoneMenu = CreateFrame("Frame", "WarriorPathZoneMenu", zoneBtn, "BackdropTemplate")
+    zoneMenu:SetFrameStrata("DIALOG")
+    zoneMenu:SetPoint("TOPRIGHT", zoneBtn, "BOTTOMRIGHT", 0, -2)
+    zoneMenu:SetWidth(250)
+    zoneMenu:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = 1 })
+    zoneMenu:SetBackdropColor(0, 0, 0, 0.92)
+    zoneMenu:SetBackdropBorderColor(0.78, 0.61, 0.43, 0.8)
+    zoneMenu:EnableMouse(true)
+    zoneMenu:EnableMouseWheel(true)
+    zoneMenu.rows, zoneMenu.offset = {}, 0
+    zoneMenu:SetScript("OnMouseWheel", function(self, delta)
+      local maxOff = math.max(0, #self.items - MENU_ROWS)
+      self.offset = math.max(0, math.min(maxOff, self.offset - delta * 3))
+      self:Draw()
+    end)
+    function zoneMenu:Draw()
+      local shown = math.min(MENU_ROWS, #self.items)
+      self:SetHeight(shown * ROW_H + 6)
+      for i = 1, MENU_ROWS do
+        local b = self.rows[i]
+        if not b then
+          b = CreateFrame("Button", nil, self)
+          b:SetHeight(ROW_H)
+          b:SetPoint("TOPLEFT", 3, -3 - (i - 1) * ROW_H)
+          b:SetPoint("RIGHT", -3, 0)
+          b.hl = b:CreateTexture(nil, "BACKGROUND")
+          b.hl:SetAllPoints()
+          b.hl:SetColorTexture(0.78, 0.61, 0.43, 0.25)
+          b.text = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+          b.text:SetPoint("LEFT", 4, 0)
+          b.text:SetPoint("RIGHT", -4, 0)
+          b.text:SetJustifyH("LEFT")
+          b.text:SetWordWrap(false)
+          b:SetScript("OnEnter", function(btn) if btn.item and not btn.item.header then btn.hl:Show() end end)
+          b:SetScript("OnLeave", function(btn) btn.hl:Hide() end)
+          b:SetScript("OnClick", function(btn)
+            local it = btn.item
+            if not it or it.header then return end
+            zoneMenu:Hide()
+            UI.SetZone(it.zone)
+          end)
+          self.rows[i] = b
+        end
+        local it = self.items[i + self.offset]
+        b.item = it
+        b.hl:Hide()
+        if it and i <= shown then
+          if it.header then b.text:SetText("|cffc79c6e" .. it.text .. "|r")
+          else b.text:SetText((it.checked and "|cff40ff40> |r" or "   ") .. it.text) end
+          b:Show()
+        else
+          b:Hide()
+        end
+      end
+    end
+    tinsert(UISpecialFrames, "WarriorPathZoneMenu") -- Escape closes it
+  end
+  zoneMenu.items = UI.ZoneMenuItems()
+  zoneMenu.offset = 0
+  zoneMenu:Draw()
+  zoneMenu:Show()
+end
+
 function UI.Init()
   if frame then return end
   frame = CreateFrame("Frame", "WarriorPathFrame", UIParent)
@@ -137,6 +254,27 @@ function UI.Init()
   makeTab("done", "Done", 204, 40)
   makeTab("stats", "Stats", 246, 44)
 
+  zoneBtn = CreateFrame("Button", nil, panel)
+  zoneBtn:SetSize(62, 18)
+  zoneBtn:SetPoint("TOPLEFT", 292, -4)
+  zoneBtn.bg = zoneBtn:CreateTexture(nil, "BACKGROUND")
+  zoneBtn.bg:SetAllPoints()
+  zoneBtn.bg:SetColorTexture(0.41, 0.8, 0.94, 0.25)
+  zoneBtn.text = zoneBtn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  zoneBtn.text:SetPoint("CENTER")
+  zoneBtn.text:SetText("Zone v")
+  zoneBtn:SetScript("OnClick", function()
+    if zoneMenu and zoneMenu:IsShown() then zoneMenu:Hide() else showZoneMenu() end
+  end)
+  zoneBtn:SetScript("OnEnter", function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+    local z = WP.LockedZone()
+    GameTooltip:AddLine("Choose a zone", 0.41, 0.8, 0.94)
+    GameTooltip:AddLine(z and ("Locked on " .. z.name .. ". Pick Auto to unlock.") or "Auto: the best zone for your level.", 1, 1, 1, true)
+    GameTooltip:Show()
+  end)
+  zoneBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
   header = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
   header:SetPoint("TOPLEFT", 6, -25)
   header:SetPoint("RIGHT", -6, 0)
@@ -163,7 +301,7 @@ function UI.Init()
       local x, y = GetCursorPosition()
       x, y = x / scale, y / scale
       local s = g.start
-      local w = math.max(280, math.min(900, s[3] + 2 * (x - s[1])))
+      local w = math.max(360, math.min(900, s[3] + 2 * (x - s[1])))
       local h = math.max(120, math.min(1000, s[4] + (s[2] - y)))
       panel:SetSize(w, h)
       UI.Layout()
@@ -193,7 +331,7 @@ function UI.ApplyVisibility()
   local p = WP.Opt("point") or { "TOP", "UIParent", "TOP", 0, -120 }
   frame:SetPoint(p[1], UIParent, p[3], p[4], p[5])
   frame:SetShown(WP.Opt("shown"))
-  panel:SetSize(WP.Opt("panelW") or 380, WP.Opt("panelH") or 220)
+  panel:SetSize(math.max(360, WP.Opt("panelW") or 380), WP.Opt("panelH") or 220)
   panel:SetShown(WP.Opt("showList"))
   UI.Layout()
 end
@@ -610,7 +748,7 @@ function UI.Update()
   local lvl = UnitLevel("player")
   local parts = { "|cffc79c6eLvl " .. lvl .. "|r" }
   local z = N.zoneRanking and N.zoneRanking[1]
-  if z then parts[#parts + 1] = z.zone.name end
+  if z then parts[#parts + 1] = z.zone.name .. (z.locked and " |cff69ccf0(locked)|r" or "") end
   for _, r in ipairs(N.dungeonRanking or {}) do
     if #r.inLog + #r.available >= 2 then parts[#parts + 1] = "|cffa335ee" .. r.dungeon.name .. "|r" break end
   end

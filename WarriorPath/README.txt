@@ -1,4 +1,4 @@
-WarriorPath 2.2.0 - free 1-60 leveling guide for WoW Forever, any class (Alliance zones so far)
+WarriorPath 2.3.1 - free 1-60 leveling guide for WoW Forever, any class (Alliance zones so far)
 
 ZONE POOL + CLASSES (2.2)
 - Zones live in Zones\<Faction>\, one file per zone (Zones\Zones.lua explains the fields).
@@ -12,7 +12,9 @@ ZONE POOL + CLASSES (2.2)
   starts in Elwynn is guided through Elwynn.
 - Moving zones: when your zone has nothing ranked left and your log is done, you're sent to the zone
   with the most XP waiting per yard (or second, once your pace is learned) of travel to get there.
-- /wpath zone Duskwood locks the guide on one zone; /wpath zone alone unlocks. /wpath zones lists the pool.
+- Choose a zone: the "Zone v" button next to the tabs lists Auto (the best zone for your level), the zones
+  that fit your level with the XP waiting there, then every other zone. Pick one to lock the guide there;
+  pick Auto to unlock. Same as /wpath zone Duskwood and /wpath zone. /wpath zones lists the pool.
 - Any class: class quests come from QuestieDB, and the trainer reminder looks for your own class's
   trainers. Classes\Warrior.lua keeps the warrior extras (Sunken Temple warrior chain note).
 - XP per level covers 1-59 (Forever table).
