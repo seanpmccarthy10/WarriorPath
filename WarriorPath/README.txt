@@ -1,4 +1,4 @@
-WarriorPath 2.4.3 - free 1-60 leveling guide for WoW Forever, any class (Alliance zones so far)
+WarriorPath 2.4.4 - free 1-60 leveling guide for WoW Forever, any class (Alliance zones so far)
 
 ZONE POOL + CLASSES (2.2)
 - Zones live in Zones\<Faction>\, one file per zone (Zones\Zones.lua explains the fields).
@@ -30,7 +30,9 @@ HOW IT PICKS WHAT TO DO (1.2 - real data only, nothing guessed)
 - Steps it can't measure honestly (other continent, unknown XP, dungeons with no run data) are listed
   below the ranked ones, never guessed.
 - Balanced filter: quests under 60% of the typical XP-per-cost available to you right now are skipped
-  (needs 5+ quests with known values to judge). See them with reasons in the Skipped tab.
+  (needs 5+ quests with known values to judge). See them with reasons in the Skipped tab. Both the
+  "typical" figure and the judgement use the whole trip from where you are (ride to the giver + the
+  quest). A cost that leaves out a pace you haven't learned yet counts as unknown: not judged, not counted.
 - Elite quests only show when you're in a group.
 - Directions: hearth (if it lands you closer) -> flight -> Menethil/Theramore boat -> flight -> ride,
   using flight paths you've actually learned. Open any flight master's map once so it learns them.

@@ -279,12 +279,24 @@ rebuild = function()
     return nil, nil, b
   end
 
-  -- 1) Judge every available quest
+  -- 1) Judge every available quest. "Typical" and the judgement both use the whole trip from where you
+  -- are: ride to the giver + the quest itself (the same basis as the quests in your log). A cost that
+  -- leaves out a pace you haven't learned yet is unknown, not small: such a quest isn't counted or judged.
   local evals, filtered = {}, {}
   for _, rec in ipairs(available) do
     yld()
-    rec.v = V.Evaluate(rec.id)
-    if not rec.dungeon and not rec.v.elite then evals[#evals + 1] = rec.v end
+    local v = V.Evaluate(rec.id)
+    rec.v = v
+    rec.trip = nil
+    if not v.partial and here then
+      local lc = legCost(nearestPoint(QD.StarterPoints(rec), here))
+      if lc then
+        local e1 = (v.xp and v.cost) and v.xp / (lc + v.cost) or nil
+        local e2 = ((v.chainSteps or 1) > 1 and v.chainXP and v.chainCost) and v.chainXP / (lc + v.chainCost) or nil
+        if e1 or e2 then rec.trip = math.max(e1 or 0, e2 or 0) end
+      end
+    end
+    if not rec.dungeon and not v.elite and rec.trip then evals[#evals + 1] = { bestEff = rec.trip } end
   end
   local ref = V.Reference(evals)
   N.ref = ref
@@ -296,7 +308,11 @@ rebuild = function()
     yld()
     local keep, why
     if rec.dungeon then keep, why = true, "for " .. rec.dungeon.name
-    else keep, why = V.Judge(rec.v, ref, rec.classQuest) end
+    else
+      -- judged on the whole trip (see above); unknown trip = not judged
+      local jv = setmetatable({ bestEff = rec.trip }, { __index = rec.v })
+      keep, why = V.Judge(jv, ref, rec.classQuest)
+    end
     if forced[rec.id] then keep, why = true, "you added this back" end
     rec.keep, rec.why = keep, why
     if not keep then filtered[#filtered + 1] = { id = rec.id, title = QD.QuestName(rec.id), why = why, v = rec.v } end
@@ -426,8 +442,9 @@ rebuild = function()
       local eff
       if not d then
         local yards, units = V.Path(e.id, here, e.objectives)
-        local cost = V.Cost(yards, units)
-        eff = (cost and xp) and xp / cost or nil
+        local cost, _, partial = V.Cost(yards, units)
+        -- a pace you haven't learned yet makes the cost unknown, not small: not judged
+        eff = (cost and xp and not partial) and xp / cost or nil
         if mode == "time" and eff and ref and eff < V.ABANDON_RATIO * ref then -- only once your pace is learned
           reasons[#reasons + 1] = ("low for the effort: %s vs %s typical now"):format(V.EffText(eff), V.EffText(ref))
         end
@@ -1044,22 +1061,24 @@ function N.KeepQuest(questID, on)
   N.Refresh()
 end
 
--- What the "typical now" figure is made of: every available quest with a known XP and trip, best first
+-- What the "typical now" figure is made of: every available quest whose whole trip from where you are
+-- (ride to the giver + the quest) is known, best first. Same numbers as the last list update.
 function N.PrintEffort()
-  local list = {}
-  for _, rec in ipairs(QD.Available()) do
-    local v = rec.v or V.Evaluate(rec.id)
-    if v.bestEff and not rec.dungeon and not v.elite then list[#list + 1] = { title = QD.QuestName(rec.id), v = v } end
-  end
-  table.sort(list, function(a, b) return a.v.bestEff > b.v.bestEff end)
-  WP.Print("typical now: %s (median of %d quests; %s)", V.EffText(N.ref), #list,
-    V.Mode() == "time" and "your pace is learned" or "not used until your pace is learned")
-  for i, e in ipairs(list) do
-    if i > 30 then WP.Print("  ...and %d more", #list - 30) break end
-    local v = e.v
-    WP.Print("  %s  %s XP, %s%s -> %s", e.title, V.Short(v.chainXP or v.xp), V.CostText(v.chainCost or v.cost, v.unit),
-      (v.chainSteps or 1) > 1 and (" (" .. v.chainSteps .. "-quest chain)") or "", V.EffText(v.bestEff))
-  end
+  N.WhenReady(function()
+    local list = {}
+    for _, rec in ipairs(QD.Available()) do
+      if rec.trip and not rec.dungeon and not (rec.v and rec.v.elite) then list[#list + 1] = { title = QD.QuestName(rec.id), rec = rec } end
+    end
+    table.sort(list, function(a, b) return a.rec.trip > b.rec.trip end)
+    WP.Print("typical now: %s (median of %d quests, ride to the giver included; %s)", V.EffText(N.ref), #list,
+      V.Mode() == "time" and "your pace is learned" or "not used until your pace is learned")
+    for i, e in ipairs(list) do
+      if i > 30 then WP.Print("  ...and %d more", #list - 30) break end
+      local v = e.rec.v
+      WP.Print("  %s  %s XP%s -> %s", e.title, V.Short(v.chainXP or v.xp),
+        (v.chainSteps or 1) > 1 and (" (" .. v.chainSteps .. "-quest chain)") or "", V.EffText(e.rec.trip))
+    end
+  end)
 end
 
 function N.PrintDrops()

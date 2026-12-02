@@ -227,6 +227,33 @@ do
   T("party: alert for your quest Bro is missing, shareable", al[1] and al[1].questID == 101 and al[1].share and al[1].missing[1].name == "Bro")
   Party.members = {}
 
+  -- "Low for the effort" must not come from costs that leave out an unlearned pace (seen in game:
+  -- "168 XP/min vs 180000 XP/min typical now" put Riverpaw Gnoll Bounty on the Drop list)
+  Party.Group = function() return {} end
+  stub(QD, "TooHigh", function() return false end)
+  stub(QD, "Explain", function() return "ok" end)
+  stub(V, "Mode", function() return "time" end)
+  for _, e in ipairs(saved) do if e[1] == V and e[2] == "Reference" then stub(V, "Reference", e[3]) break end end
+  for _, e in ipairs(saved) do if e[1] == V and e[2] == "Judge" then stub(V, "Judge", e[3]) break end end
+  stub(V, "Evaluate", function(id)
+    local q = quests[id]
+    local cost = q.cost or 300
+    return { xp = q.xp, cost = cost, partial = q.partial and "your object pace isn't learned yet; not counted" or nil,
+      eff = q.xp / cost, bestEff = q.xp / cost, unit = "sec", startPoint = pt(q), finPoint = pt(q) }
+  end)
+  steps = run(11, function()
+    for i = 0, 5 do quests[500 + i] = { map = 1429, x = 0.40 + i * 0.01, y = 0.60, xp = 900, area = 12, cost = 1, partial = true } end
+    for i = 0, 5 do quests[520 + i] = { map = 1429, x = 0.45 + i * 0.01, y = 0.62, xp = 600, area = 12, cost = 300 } end
+    quests[540] = { map = 1429, x = 0.30, y = 0.70, xp = 850, area = 12 }
+    logQ[1] = { id = 540, title = "Quest 540", objectives = {} }
+  end)
+  local dropped = false
+  for _, d in ipairs(WP.Navigator.drops or {}) do if d.id == 540 then dropped = true end end
+  T("effort: a normal quest in your log isn't dropped because of quests with an unlearned pace", not dropped)
+  T("effort: 'typical' leaves out costs with an unlearned pace", WP.Navigator.ref and WP.Navigator.ref < 100 / 60, tostring(WP.Navigator.ref))
+  T("effort: a pickup with an unlearned pace isn't judged (kept)", (function()
+    for _, st in ipairs(steps or {}) do if st.questID == 500 then return true end end end)())
+
   for i = #saved, 1, -1 do local s = saved[i] s[1][s[2]] = s[3] end
 end
 
