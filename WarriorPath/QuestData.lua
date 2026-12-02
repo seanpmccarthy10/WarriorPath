@@ -525,6 +525,52 @@ function QD.Explain(id)
   return "ok"
 end
 
+-- /wpath check <quest id or name>: everything WarriorPath and Questie say about one quest, for diagnosis
+function QD.Check(arg)
+  local id = tonumber(arg or "")
+  if not id and arg and arg ~= "" then
+    local f = arg:lower()
+    for _, e in ipairs(QD.log or {}) do if (e.title or ""):lower():find(f, 1, true) then id = e.id break end end
+    if not id then for _, rec in ipairs(candidates) do if (QD.QuestName(rec.id) or ""):lower():find(f, 1, true) then id = rec.id break end end end
+  end
+  local raceName, raceFile, raceId = UnitRace("player")
+  local lib = _G.LibQuestieDB
+  local libMask = lib and lib.Enum and lib.Enum.raceMaskById and lib.Enum.raceMaskById[raceId]
+  WP.Print("you: %s (%s, race ID %s) - race value in QuestieDB: %s, WarriorPath uses: %s", tostring(raceName), tostring(raceFile),
+    tostring(raceId), tostring(libMask), tostring(raceMask))
+  if not id then WP.Print("no quest found for '%s' - use the quest ID (Questie's quest window shows it) or part of its name.", tostring(arg)) return end
+  WP.Print("quest %d: %s", id, tostring(QD.QuestName(id)))
+  if not QDB then WP.Print("  QuestieDB not loaded") return end
+  local races = safe(QDB.requiredRaces, id)
+  WP.Print("  required races value: %s | required level %s | quest level %s", tostring(races), tostring(safe(QDB.requiredLevel, id)), tostring(safe(QDB.questLevel, id)))
+  if races and races ~= 0 and raceMask then
+    WP.Print("  race check: WarriorPath %s, by arithmetic %s", band(races, raceMask) ~= 0 and "pass" or "FAIL",
+      (races % (2 * raceMask) >= raceMask) and "pass" or "FAIL")
+  end
+  local L = _G.QuestieLoader
+  if L and L.ImportModule and _G.Questie then
+    local okP, qp = pcall(L.ImportModule, L, "QuestiePlayer")
+    if okP and qp and qp.HasRequiredRace and races then
+      local okR, r = pcall(qp.HasRequiredRace, races)
+      WP.Print("  Questie race check (fresh): %s", okR and tostring(r) or ("error: " .. tostring(r)))
+    end
+    local okD, qdb = pcall(L.ImportModule, L, "QuestieDB")
+    if okD and qdb then
+      if qdb.IsDoable then local ok, r = pcall(qdb.IsDoable, id) WP.Print("  Questie IsDoable: %s", ok and tostring(r) or ("error: " .. tostring(r))) end
+      if qdb.IsDoableVerbose then local ok, r = pcall(qdb.IsDoableVerbose, id, false, true, true) WP.Print("  Questie says: %s", ok and tostring(r) or ("error: " .. tostring(r))) end
+    end
+  else
+    WP.Print("  Questie not loaded")
+  end
+  local code, extra = QD.Explain(id)
+  WP.Print("  WarriorPath: %s%s | offered to you before: %s | in the scan: %s", code,
+    type(extra) == "table" and (" " .. table.concat(extra, ",")) or (extra and (" " .. tostring(extra)) or ""),
+    offeredDB()[id] and "yes" or "no",
+    (function() for _, rec in ipairs(candidates) do if rec.id == id then return "yes" end end return "no" end)())
+  local high, why = QD.TooHigh(id, QD.InLog(id), UnitLevel("player"))
+  if high then WP.Print("  %s", why) end
+end
+
 -- A pickup record for any quest (not just the ones the level-window scan kept), for party mode
 function QD.RecFor(id)
   if not QDB then return nil end

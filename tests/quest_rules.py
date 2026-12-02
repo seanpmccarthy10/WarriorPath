@@ -168,5 +168,16 @@ check('offered -> available despite Questie', '601' in avail() and explain(601) 
 check('remembered for this character', L.eval('WarriorPathCharDB.offered[600] == true and WarriorPathCharDB.offered[601] == true'))
 L.execute('C_GossipInfo = nil')
 
+# /wpath check: runs without errors, by ID and by name
+L.execute('printed = {}')
+r = L.eval('function() return pcall(QD.Check, "600") end')()
+out = list(L.eval('printed').values())
+check('check by ID runs', (r[0] if isinstance(r, tuple) else r) is True, r)
+check('check shows the race check and quest', any('race check' in x for x in out) and any('Orc-only by the data' in x for x in out), out[:4])
+L.execute('printed = {}')
+r = L.eval('function() return pcall(QD.Check, "zombie cull") end')()
+out = list(L.eval('printed').values())
+check('check by part of the name finds it', any('Zombie Cull' in x for x in out), out[:3])
+
 print('\n%d failures' % len(fails))
 sys.exit(1 if fails else 0)

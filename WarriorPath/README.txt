@@ -1,4 +1,4 @@
-WarriorPath 2.4.1 - free 1-60 leveling guide for WoW Forever, any class (Alliance zones so far)
+WarriorPath 2.4.2 - free 1-60 leveling guide for WoW Forever, any class (Alliance zones so far)
 
 ZONE POOL + CLASSES (2.2)
 - Zones live in Zones\<Faction>\, one file per zone (Zones\Zones.lua explains the fields).

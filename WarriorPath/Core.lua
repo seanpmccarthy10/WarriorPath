@@ -2,7 +2,7 @@
 local ADDON, WP = ...
 _G.WarriorPath = WP
 
-WP.version = "2.4.1"
+WP.version = "2.4.2"
 WP.MEDIA = "Interface\\AddOns\\" .. ADDON .. "\\"
 
 local DEFAULTS = {
@@ -439,6 +439,7 @@ local HELP = {
   "/wpath perf  - how much time WarriorPath is taking (perf reset to restart the count)",
   "/wpath why  - why quests near your level are or aren't in the list (counts per reason, with examples)",
   "/wpath party  - who in your group has which quest, and which of theirs you can pick up",
+  "/wpath check <quest id or name>  - everything WarriorPath and Questie say about one quest",
 }
 
 SLASH_WARRIORPATH1 = "/wpath"
@@ -504,6 +505,7 @@ SlashCmdList.WARRIORPATH = function(msg)
     WP.Print("version %s", WP.version)
     WP.QuestData.PrintStatus()
     WP.Print("pace: %s (%s)", WP.Pace.Mode() == "time" and "learned - ranking by your real times" or "learning - ranking by XP and distance", WP.Pace.Progress())
+  elseif cmd == "check" then WP.QuestData.Check(arg)
   elseif cmd == "party" then WP.Party.Print()
   elseif cmd == "why" then
     local QD, N = WP.QuestData, WP.Navigator
