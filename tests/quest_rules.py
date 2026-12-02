@@ -198,5 +198,21 @@ check('Questie says something else -> still respected', '603' not in avail() and
 check('Questie says race and the data agrees -> still left out', '604' not in avail(), explain(604))
 check('counted for /wpath status', L.eval('QD.raceOverrides') >= 1)
 
+# Not offered + you already met its level: stays hidden after a level-up (seen: An Apple Treat, level 7 quest at 11)
+L.execute(r'''
+level = 50
+Q[605] = { name = "Never offered", requiredLevel = 40, questLevel = 50, startedBy = { { 10840 } } }
+WarriorPathCharDB.notOffered = {}
+WarriorPathCharDB.offered = {}
+QD.Rescan()
+GOSSIP({ 500 })
+level = 51; for _, f in ipairs(handlers.PLAYER_LEVEL_UP) do f(nil, 51) end; QD.Rescan()
+''')
+a = avail()
+check('not offered at 50 while meeting its level 40: still hidden at 51', '605' not in a, sorted(a))
+check('...while one with no level in the data comes back', '92842' in a, sorted(a))
+L.execute('GOSSIP({ 500, 605 })')
+check('...and it comes back once the giver offers it', '605' in avail())
+
 print('\n%d failures' % len(fails))
 sys.exit(1 if fails else 0)

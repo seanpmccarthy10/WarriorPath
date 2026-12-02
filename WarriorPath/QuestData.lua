@@ -457,11 +457,13 @@ local function learnOffers(offered)
     if starts then
       if offered[rec.id] then
         if db[rec.id] then db[rec.id] = nil; changed = true end
-      elseif not (db[rec.id] and db[rec.id].lvl >= lvl)
+      elseif not db[rec.id]
           and not (rec.qlvl > 0 and rec.qlvl < lvl - gray) and isAvailable(rec, lvl, true) then
         db[rec.id] = { lvl = lvl, npc = UnitName("npc") }
         changed = true
-        WP.Print("%s doesn't offer %s to you at level %d - hidden until you level up.", UnitName("npc") or "This NPC", QD.QuestName(rec.id) or ("quest " .. rec.id), lvl)
+        local rl = safe(QDB.requiredLevel, rec.id)
+        WP.Print("%s doesn't offer %s to you at level %d - %s.", UnitName("npc") or "This NPC", QD.QuestName(rec.id) or ("quest " .. rec.id), lvl,
+          (rl and rl > 0 and rl <= lvl) and "hidden until they offer it (you meet its level already)" or "hidden until you level up")
       end
     end
   end
@@ -501,7 +503,7 @@ function isAvailable(rec, lvl, ignoreOffers)
   if rec.rlvl > lvl or inLog[id] or QD.IsDone(id) then return false end
   if not ignoreOffers then
     local no = notOfferedDB()[id]
-    if no and no.lvl >= lvl then return false end
+    if no then return false end
   end
   if WP.sessionSkip and WP.sessionSkip["q" .. id] then return false end
   local doable = offeredDB()[id] and true or questieDoable(id) -- a giver offered it to you: that's the answer
@@ -540,7 +542,7 @@ function QD.Explain(id)
   local rlvl = safe(QDB.requiredLevel, id) or 0
   if rlvl > lvl then return "level", rlvl end
   local no = notOfferedDB()[id]
-  if no and no.lvl >= lvl then return "offered", no.lvl end
+  if no then return "offered", no.lvl end
   local maxLvl = safe(QDB.requiredMaxLevel, id)
   if maxLvl and maxLvl > 0 and lvl > maxLvl then return "maxlevel", maxLvl end
   local missing = {}
@@ -632,7 +634,7 @@ function QD.WhyNot()
     if rec.rlvl > lvl then note("needs a higher level", rec)
     elseif inLog[id] then note("already in your quest log", rec)
     elseif QD.IsDone(id) then note("already done", rec)
-    elseif no and no.lvl >= lvl then note("not offered by its giver when you talked to them", rec)
+    elseif no then note("not offered by its giver when you talked to them", rec)
     elseif WP.sessionSkip and WP.sessionSkip["q" .. id] then note("skipped this session", rec)
     else
       doable = offeredDB()[id] and true or questieDoable(id)
@@ -974,7 +976,14 @@ WP.On("QUEST_LOG_UPDATE", function()
 end)
 WP.On("PLAYER_LEVEL_UP", function(_, newLevel)
   trivialCache = nil
-  wipe(notOfferedDB()) -- a new level can unlock them: check again next time you talk to the giver
+  -- a new level can unlock a quest only if level was the reason: one you already met the required level
+  -- for (by the data) when its giver didn't offer it stays hidden. Quests with no required level in the
+  -- data come back. Seeing it offered or finishing a prerequisite still brings any quest back.
+  local db = notOfferedDB()
+  for id, e in pairs(db) do
+    local rl = QDB and safe(QDB.requiredLevel, id)
+    if not (rl and rl > 0 and rl <= (e.lvl or 0)) then db[id] = nil end
+  end
   local h = WarriorPathCharDB.history
   h[#h + 1] = { t = time(), lvl = newLevel, levelUp = true }
   C_Timer.After(1, function()

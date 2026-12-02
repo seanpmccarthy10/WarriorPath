@@ -1,4 +1,4 @@
-WarriorPath 2.4.4 - free 1-60 leveling guide for WoW Forever, any class (Alliance zones so far)
+WarriorPath 2.4.5 - free 1-60 leveling guide for WoW Forever, any class (Alliance zones so far)
 
 ZONE POOL + CLASSES (2.2)
 - Zones live in Zones\<Faction>\, one file per zone (Zones\Zones.lua explains the fields).
@@ -79,7 +79,8 @@ WHAT IT DOES
   (PICK UP, DO, TURN IN) opens Questie's Quest Details window for it, incl. Questie's "Doable" line.
   Pickups whose cost can't be measured ("unranked") are never slipped in on the way or in a hub sweep.
   When you talk to a quest giver, any quest QuestieDB says it starts that it doesn't actually offer you
-  is hidden until you level up (a chat line tells you when that happens).
+  is hidden (a chat line tells you). If you already met its required level, it stays hidden until the giver
+  offers it or you finish one of its prerequisites; otherwise it comes back when you level up.
   The opposite too: a quest a giver actually offers you (quest window or NPC list) is trusted from then on,
   even if QuestieDB's race data or Questie's "not available" check says otherwise.
   And when Questie's only reason for "not available" is your race while the quest's own race data includes
