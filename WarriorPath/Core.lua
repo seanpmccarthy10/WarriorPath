@@ -2,7 +2,7 @@
 local ADDON, WP = ...
 _G.WarriorPath = WP
 
-WP.version = "2.3.2"
+WP.version = "2.3.3"
 WP.MEDIA = "Interface\\AddOns\\" .. ADDON .. "\\"
 
 local DEFAULTS = {
@@ -517,6 +517,14 @@ SlashCmdList.WARRIORPATH = function(msg)
       WP.Print("of the %d available (last list update):", f.available)
       for _, k in ipairs({ "low for the effort (Skipped tab)", "giver in a zone not being used now", "no known giver location", "listed", "listed but too high" }) do
         WP.Print("  %s: %d", k, f[k] or 0)
+      end
+      local zl = {}
+      for name, z in pairs(f.byZone or {}) do zl[#zl + 1] = { name = name, z = z } end
+      table.sort(zl, function(a, b) return a.z.available > b.z.available end)
+      if #zl > 0 then WP.Print("by the giver's zone (available / too high / listed):") end
+      for i, e in ipairs(zl) do
+        if i > 12 then WP.Print("  ...and %d more zones", #zl - 12) break end
+        WP.Print("  %s: %d / %d / %d%s", e.name, e.z.available, e.z.held, e.z.listed, e.z.inUse and "  |cff40ff40(in use)|r" or "")
       end
     end
   elseif cmd == "perf" then if arg == "reset" then Perf.Reset(); WP.Print("performance meter reset.") else Perf.Print() end

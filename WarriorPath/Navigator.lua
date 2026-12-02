@@ -467,7 +467,13 @@ rebuild = function()
 
   -- 4) Pickups worth doing (your zone, the best zones for your level, dungeon + class quests anywhere)
   local funnel = { available = #available, ["low for the effort (Skipped tab)"] = 0, ["giver in a zone not being used now"] = 0,
-    ["no known giver location"] = 0, listed = 0, ["listed but too high"] = 0 }
+    ["no known giver location"] = 0, listed = 0, ["listed but too high"] = 0, byZone = {} }
+  -- zones that fit your level (or your lock): held (too high) pickups there are listed at the bottom, so
+  -- "held until ready" never turns into "hidden" just because a zone has nothing doable yet
+  local poolZone = {}
+  for _, r in ipairs(zones) do
+    if not lockZone or r.zone == lockZone then poolZone[r.zone.map] = true end
+  end
   for _, rec in ipairs(available) do
     yld()
     if not rec.keep then funnel["low for the effort (Skipped tab)"] = funnel["low for the effort (Skipped tab)"] + 1 end
@@ -475,10 +481,18 @@ rebuild = function()
       local pts = QD.StarterPoints(rec)
       local zm = zoneOfPoint(pts[1])
       local relevant = rec.classQuest or forced[rec.id] or (rec.dungeon and wantDungeon[rec.dungeon]) or (zm and ((zm == curZone and not lockZone) or topZones[zm]))
+        or (rec.tooHigh and zm and poolZone[zm])
+      local zsec = zm and WP.ZoneByMap(zm)
+      local zname = (zsec and zsec.name) or (zm and WP.MapName(zm)) or "no known location"
+      local bz = funnel.byZone[zname]
+      if not bz then bz = { available = 0, held = 0, listed = 0, inUse = (zm and (topZones[zm] or (zm == curZone and not lockZone))) and true or false }; funnel.byZone[zname] = bz end
+      bz.available = bz.available + 1
+      if rec.tooHigh then bz.held = bz.held + 1 end
       if not relevant then funnel["giver in a zone not being used now"] = funnel["giver in a zone not being used now"] + 1
       elseif #pts == 0 then funnel["no known giver location"] = funnel["no known giver location"] + 1
       else
         funnel.listed = funnel.listed + 1
+        bz.listed = bz.listed + 1
         if rec.tooHigh then funnel["listed but too high"] = funnel["listed but too high"] + 1 end
       end
       if relevant and #pts > 0 then

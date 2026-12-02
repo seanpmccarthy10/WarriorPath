@@ -167,6 +167,28 @@ do
   T("log quest turned in in Westfall: turn-in step points to Westfall", (function()
     for _, s in ipairs(steps or {}) do if s.kind == "TURNIN" and s.questID == 201 then return stepMap(s) == 1436 end end end)())
 
+  -- Too high is held, not hidden: Elwynn done, Westfall's quests all 3+ levels up at 9 -> listed at the bottom
+  stub(QD, "TooHigh", function(id) local q = quests[id] if q and q.high then return true, "too high: test - ready at level 11", 11 end return false end)
+  steps = run(9, function()
+    quests[201] = { map = 1436, x = 0.56, y = 0.47, xp = 900, area = 40, high = true }
+    quests[202] = { map = 1436, x = 0.50, y = 0.30, xp = 850, area = 40, high = true }
+  end)
+  local held
+  for _, s in ipairs(steps or {}) do if s.questID == 201 and s.kind == "PICKUP" then held = s end end
+  T("held pickups in a zone that fits your level are listed", held ~= nil)
+  T("...as too high and unranked", held and held.tooHigh and held.score == nil)
+  T("...and never the arrow target", not (WP.Navigator.target and WP.Navigator.target.step and WP.Navigator.target.step.tooHigh))
+  local f = WP.Navigator.pickupFunnel
+  T("why: per-zone breakdown counts them", f and f.byZone and f.byZone["Westfall"] and f.byZone["Westfall"].available == 2
+    and f.byZone["Westfall"].held == 2 and f.byZone["Westfall"].listed == 2, f and f.byZone and f.byZone["Westfall"] and
+    (f.byZone["Westfall"].available .. "/" .. f.byZone["Westfall"].held .. "/" .. f.byZone["Westfall"].listed))
+  WP.SetZoneLock(WP.ZoneByName("elwynn"))
+  steps = run(9, function()
+    quests[201] = { map = 1436, x = 0.56, y = 0.47, xp = 900, area = 40, high = true }
+  end)
+  T("with Elwynn locked, held Westfall pickups stay out", not has(steps, 201))
+  WP.SetZoneLock(nil)
+
   for i = #saved, 1, -1 do local s = saved[i] s[1][s[2]] = s[3] end
 end
 

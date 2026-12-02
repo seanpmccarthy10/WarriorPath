@@ -1,4 +1,4 @@
-WarriorPath 2.3.2 - free 1-60 leveling guide for WoW Forever, any class (Alliance zones so far)
+WarriorPath 2.3.3 - free 1-60 leveling guide for WoW Forever, any class (Alliance zones so far)
 
 ZONE POOL + CLASSES (2.2)
 - Zones live in Zones\<Faction>\, one file per zone (Zones\Zones.lua explains the fields).
@@ -82,7 +82,8 @@ WHAT IT DOES
   (Ctrl+click again to release). Alt+click to skip it this session.
   Hover a step for details (dungeon prep quests, warrior chain, how to get there).
 - Too high for you: a quest 3+ levels above you is held - listed at the bottom as "(too high)", never
-  the arrow target or a detour, not counted in zone XP, and back on its own once you reach the level
+  the arrow target or a detour, not counted in zone XP (but still listed for every zone that fits your
+  level, even one with nothing doable yet), and back on its own once you reach the level
   shown ("ready at level N"). Kill/loot objectives are judged by the real level of the (hostile)
   monsters that can do them; objects, places and friendly markers (e.g. the Andorhal towers) by the
   quest's own level; deliveries and talk-to quests are never held. Finished objectives don't count.
