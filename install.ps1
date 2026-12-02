@@ -1,12 +1,9 @@
 <#
   WarriorPath installer for WoW Forever (Windows).
 
-  The repo is private: you need to be added as a collaborator, and to be signed in to GitHub CLI.
-  One-time setup (PowerShell):
-    winget install --id GitHub.cli
-    gh auth login            (choose GitHub.com, then "Login with a web browser")
-  Then, to install or update:
-    gh api repos/seanpmccarthy10/WarriorPath/contents/install.ps1 -H "Accept: application/vnd.github.raw" | Out-String | iex
+  The repo is public: no GitHub account or setup needed. To install or update, close WoW and run in PowerShell:
+    irm https://raw.githubusercontent.com/seanpmccarthy10/WarriorPath/main/install.ps1 | iex
+  (If you're signed in to GitHub CLI, it uses that sign-in; otherwise it downloads anonymously.)
 
   It finds your WoW Forever folder (...\World of Warcraft\_forever_), downloads the latest WarriorPath
   release (or the latest code if no release is published), and puts it in Interface\AddOns\WarriorPath,
@@ -69,12 +66,12 @@ $tmp = Join-Path ([IO.Path]::GetTempPath()) ("WarriorPath_" + [guid]::NewGuid().
 New-Item -ItemType Directory -Path $tmp | Out-Null
 try {
   $zip = Join-Path $tmp 'WarriorPath.zip'
-  if (-not (Get-Command gh -ErrorAction SilentlyContinue)) {
-    throw "GitHub CLI (gh) isn't installed. Run: winget install --id GitHub.cli   then: gh auth login"
+  $headers = @{ 'User-Agent' = 'WarriorPath-installer'; 'X-GitHub-Api-Version' = '2022-11-28' }
+  # public repo: a GitHub CLI sign-in is optional (only used if it's there)
+  if (Get-Command gh -ErrorAction SilentlyContinue) {
+    $token = (& gh auth token 2>$null | Out-String).Trim()
+    if ($token) { $headers['Authorization'] = "Bearer $token" }
   }
-  $token = (& gh auth token 2>$null | Out-String).Trim()
-  if (-not $token) { throw "You're not signed in to GitHub CLI. Run: gh auth login" }
-  $headers = @{ 'Authorization' = "Bearer $token"; 'User-Agent' = 'WarriorPath-installer'; 'X-GitHub-Api-Version' = '2022-11-28' }
   $source = $null
   try {
     $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases/latest" -Headers $headers
@@ -93,7 +90,7 @@ try {
     try {
       Invoke-WebRequest -Uri "https://api.github.com/repos/$Repo/zipball/main" -Headers $headers -OutFile $zip -UseBasicParsing
     } catch {
-      throw "Couldn't download $Repo. Make sure you accepted the collaborator invite (check your GitHub email) and that 'gh auth login' used that account."
+      throw "Couldn't download $Repo from GitHub ($($_.Exception.Message)). Check your internet connection and try again."
     }
     $source = "latest code on the main branch (no release published yet)"
   }

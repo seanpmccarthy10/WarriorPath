@@ -14,7 +14,10 @@
   `tests/quest_rules.py` (quest rules against a fake QuestieDB).
 - Add a test for every bug fixed and every new rule, and check the test fails on the old code.
 - Bump `## Version` in `WarriorPath/WarriorPath.toc` and `WP.version` in `WarriorPath/Core.lua` for a release.
-  Releases (the tag + Publish on GitHub) are Sean's step; the installer only downloads published releases.
+  Releases (the tag + Publish on GitHub) are Sean's step; the installer only downloads published releases
+  (latest `main` while none exist).
+- The repo is PUBLIC (since 2026-12-02): nothing personal, no third-party data, no secrets in it. Install command:
+  `irm https://raw.githubusercontent.com/seanpmccarthy10/WarriorPath/main/install.ps1 | iex` (no GitHub account).
 
 ## Never in this repo
 - `FlightTimes.lua` / `WarriorPath_FlightTimes/` (Leatrix-derived flight table, personal use only;

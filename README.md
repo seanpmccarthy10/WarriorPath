@@ -14,33 +14,13 @@ A free leveling guide addon for **WoW Forever**, in the style of RestedXP: an ar
 
 ## Install
 
-The repo is private. Ask Sean to add your GitHub account as a collaborator, then accept the invite from your GitHub email or notifications.
-
-### One-time setup
-
-Open **PowerShell** from the Start menu and run:
+No GitHub account needed. Close WoW, open **PowerShell** from the Start menu, and run:
 
 ```powershell
-winget install --id GitHub.cli
+irm https://raw.githubusercontent.com/seanpmccarthy10/WarriorPath/main/install.ps1 | iex
 ```
 
-Close and reopen PowerShell, then run:
-
-```powershell
-gh auth login
-```
-
-Choose **GitHub.com**, then **Login with a web browser**, and sign in with the account that was invited.
-
-### Install or update
-
-Close WoW, then run this in PowerShell:
-
-```powershell
-gh api repos/seanpmccarthy10/WarriorPath/contents/install.ps1 -H "Accept: application/vnd.github.raw" | Out-String | iex
-```
-
-It finds your `World of Warcraft\_forever_` folder and installs the latest release into `Interface\AddOns\WarriorPath`. Run the same command again later to update. Your settings and learned data are kept.
+It finds your `World of Warcraft\_forever_` folder and installs WarriorPath into `Interface\AddOns\WarriorPath` (the latest release, or the latest code if no release is published yet). Run the same command again later to update. Your settings and learned data are kept.
 
 If your game is installed somewhere unusual, run this first and then the command above:
 
@@ -50,7 +30,7 @@ $WarriorPathGame = "D:\Games\World of Warcraft"
 
 If Windows says access is denied, open PowerShell with **Run as administrator** and try again.
 
-> You can read [`install.ps1`](install.ps1) before running it. It only downloads this repo's release zip with your own GitHub sign-in and copies the `WarriorPath` folder into your AddOns folder.
+> You can read [`install.ps1`](install.ps1) before running it. It only downloads this repo's release zip (or code) from GitHub and copies the `WarriorPath` folder into your AddOns folder.
 
 ### Manual
 
@@ -62,7 +42,8 @@ If Windows says access is denied, open PowerShell with **Run as administrator** 
 
 Type `/wpath help` in game.
 
-- **Plain click** on a step does nothing. Hover over it for details.
+- **Plain click** on a quest step opens Questie's Quest Details for it; it changes nothing. Hover over a step for details.
+- The **Zone** button next to the tabs picks a zone to stay in (Auto = the best zone for your level).
 - **Ctrl+click** a step to lock the arrow on it.
 - **Alt+click** a step to skip it.
 - Hold **Shift** while talking to an NPC to pause auto accept and turn-in.
