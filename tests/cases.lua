@@ -254,7 +254,68 @@ do
   T("effort: a pickup with an unlearned pace isn't judged (kept)", (function()
     for _, st in ipairs(steps or {}) do if st.questID == 500 then return true end end end)())
 
+  -- Group (elite) quests while solo: listed, held at the bottom, never the arrow's target; not dropped for it.
+  -- In a group, or once the game colours it green/gray for you, they're ranked like any quest.
+  stub(V, "IsElite", function(id) return quests[id] and quests[id].elite or false end)
+  local easy = {}
+  stub(QD, "EasyForYou", function(id) return easy[id] or false end)
+  local function eliteSetup()
+    quests[601] = { map = 1429, x = 0.41, y = 0.61, xp = 5000, area = 12, cost = 10, elite = true } -- right next to you, big XP
+    quests[602] = { map = 1429, x = 0.60, y = 0.70, xp = 400, area = 12, cost = 300 }
+    quests[603] = { map = 1429, x = 0.42, y = 0.66, xp = 3000, area = 12, cost = 10, elite = true }
+    logQ[1] = { id = 603, title = "Quest 603", objectives = {} }
+  end
+  local function find(st, kind, id) for _, s in ipairs(st or {}) do if s.kind == kind and s.questID == id then return s end end end
+  steps = run(50, eliteSetup)
+  local ep, ed = find(steps, "PICKUP", 601), find(steps, "DO", 603)
+  T("group quest solo: pickup is listed (not skipped)", ep ~= nil)
+  T("group quest solo: pickup held and tagged 'needs a group'", ep and ep.groupHold and (ep.sub or ""):find("needs a group", 1, true) ~= nil, ep and ep.sub)
+  T("group quest solo: not in the low-for-the-effort list", (function()
+    for _, f in ipairs(WP.Navigator.filtered or {}) do if f.id == 601 then return false end end return true end)())
+  T("group quest solo: the kill step is held and unranked", ed and ed.groupHold and ed.score == nil)
+  local tgt = WP.Navigator.target and WP.Navigator.target.step
+  T("group quest solo: neither is the arrow's target", tgt and tgt.questID ~= 603 and not (tgt.questID == 601 and not tgt.onWay and not tgt.sweepIndex),
+    tgt and (tgt.kind .. " " .. tostring(tgt.questID)))
+  T("group quest solo: held steps sort below the rest (a pickup slipped in on the way/at your hub aside)", (function()
+    local seenHeld = false
+    for _, s in ipairs(steps or {}) do
+      if s.sweepIndex or s.onWay then -- moved up because you pass it
+      elseif s.groupHold then seenHeld = true
+      elseif seenHeld and not s.tooHigh and not s.dropped and not s.noLocation then return false end
+    end
+    return seenHeld end)(), (function() local t = {} for _, s in ipairs(steps or {}) do t[#t + 1] = s.kind .. tostring(s.questID) .. (s.groupHold and "H" or "") .. (s.sweepIndex and "S" or "") .. (s.onWay and "W" or "") end return table.concat(t, " ") end)())
+  T("group quest solo: its pickup can be done in passing (it's at your hub)", ep and (ep.sweepIndex or ep.onWay) and true or false)
+  local dropped603 = false
+  for _, d in ipairs(WP.Navigator.drops or {}) do if d.id == 603 then dropped603 = true end end
+  T("group quest in your log is never on the Drop list for being elite", not dropped603)
+  easy[601], easy[603] = true, true
+  steps = run(50, eliteSetup)
+  ep, ed = find(steps, "PICKUP", 601), find(steps, "DO", 603)
+  T("group quest green/gray for you: not held", ep and not ep.groupHold and ed and not ed.groupHold)
+  easy[601], easy[603] = nil, nil
+  stub(_G, "IsInGroup", function() return true end)
+  steps = run(50, eliteSetup)
+  ep, ed = find(steps, "PICKUP", 601), find(steps, "DO", 603)
+  T("group quest in a group: not held", ep and not ep.groupHold and ed and not ed.groupHold and ed.score ~= nil)
+
   for i = #saved, 1, -1 do local s = saved[i] s[1][s[2]] = s[3] end
+end
+
+-- The real judge keeps group quests while solo (the Navigator holds them); the game's colour decides "easy"
+do
+  local V, QD = WP.Value, WP.QuestData
+  local keep = V.Judge({ elite = true, bestEff = 0.0001, xp = 10 }, 1, false)
+  T("judge: a group quest while solo is kept, not skipped", keep == true)
+  local sGDC, sQDC, sQL = _G.GetQuestDifficultyColor, _G.QuestDifficultyColors, QD.QuestLevel
+  _G.QuestDifficultyColors = { standard = { r = 0.25, g = 0.75, b = 0.25 }, trivial = { r = 0.5, g = 0.5, b = 0.5 },
+    difficult = { r = 1, g = 1, b = 0 }, verydifficult = { r = 1, g = 0.5, b = 0.25 } }
+  local col = { [1] = "standard", [2] = "trivial", [3] = "difficult", [4] = "verydifficult" }
+  _G.GetQuestDifficultyColor = function(lv) return { r = QuestDifficultyColors[col[lv]].r, g = QuestDifficultyColors[col[lv]].g, b = QuestDifficultyColors[col[lv]].b } end
+  QD.QuestLevel = function(id) return id end
+  T("easy: green and gray count, yellow and orange don't", QD.EasyForYou(1) and QD.EasyForYou(2) and not QD.EasyForYou(3) and not QD.EasyForYou(4))
+  _G.GetQuestDifficultyColor = nil
+  T("easy: the game can't tell -> not easy", QD.EasyForYou(1) == false)
+  _G.GetQuestDifficultyColor, _G.QuestDifficultyColors, QD.QuestLevel = sGDC, sQDC, sQL
 end
 
 

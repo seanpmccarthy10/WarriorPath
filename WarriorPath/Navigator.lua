@@ -279,6 +279,12 @@ rebuild = function()
     return nil, nil, b
   end
 
+  -- Group (elite) quest while you're solo and it isn't green/gray for you yet: listed, held at the bottom,
+  -- never the arrow's target. Its pickup can still be done on the way; its objectives can't.
+  local function groupHold(id)
+    return id and V.IsElite(id) and not IsInGroup() and not QD.EasyForYou(id) or false
+  end
+
   -- 1) Judge every available quest. "Typical" and the judgement both use the whole trip from where you
   -- are: ride to the giver + the quest itself (the same basis as the quests in your log). A cost that
   -- leaves out a pace you haven't learned yet is unknown, not small: such a quest isn't counted or judged.
@@ -330,7 +336,8 @@ rebuild = function()
   for _, rec in ipairs(available) do
     yld()
     rec.tooHigh, rec.tooHighWhy = QD.TooHigh(rec.id, nil, lvl)
-    if rec.keep and not rec.dungeon and not rec.tooHigh then
+    rec.groupHold = groupHold(rec.id)
+    if rec.keep and not rec.dungeon and not rec.tooHigh and not rec.groupHold then
       local pts = QD.StarterPoints(rec)
       local zm = zoneOfPoint(pts[1])
       local xp = rec.v.chainXP or rec.v.xp
@@ -382,7 +389,7 @@ rebuild = function()
     yld()
     local xp = V.XP(e.id)
     local d = WP.DungeonForArea(QD.QuestZoneArea(e.id))
-    local elite = V.IsElite(e.id) and not IsInGroup()
+    local elite = groupHold(e.id)
     if e.complete then
       stats.ready = stats.ready + 1
       local pts = QD.FinisherPoints(e.id)
@@ -410,12 +417,13 @@ rebuild = function()
         local anywhere = QD.GenericOpen(e)
         if #anywhere > 0 then subtxt = subtxt .. "  |cff888888(" .. table.concat(anywhere, ", ") .. ": collect anywhere)|r" end
         if p and p.label then subtxt = "-> " .. p.label .. ":  " .. subtxt end
-        if elite then cost = nil end -- needs a group: not recommended while solo
-        if elite then subtxt = subtxt .. "  |cffff8040(elite - group up)|r" end
+        if elite then cost = nil end -- needs a group: held at the bottom while solo
+        if elite then subtxt = subtxt .. "  |cffff8040(elite - needs a group)|r" end
         local high, highWhy = QD.TooHigh(e.id, e, lvl)
         if high then cost = nil; subtxt = "|cffff4040" .. highWhy .. "|r  " .. subtxt end
         add({ key = "d" .. e.id, kind = "DO", questID = e.id, title = e.title, xp = xp, cost = p and cost or nil, unit = unit,
-          units = units, partial = partial, sub = subtxt, points = pts, point = p, noLocation = not p, tooHigh = high or nil })
+          units = units, partial = partial, sub = subtxt, points = pts, point = p, noLocation = not p, tooHigh = high or nil,
+          groupHold = elite or nil })
       end
     end
   end
@@ -438,7 +446,6 @@ rebuild = function()
       if d and d.max and lvl > d.max then
         reasons[#reasons + 1] = ("you've out-levelled %s (%d-%d)"):format(d.name, d.min, d.max)
       end
-      if V.IsElite(e.id) and not IsInGroup() then reasons[#reasons + 1] = "elite - needs a group" end
       local eff
       if not d then
         local yards, units = V.Path(e.id, here, e.objectives)
@@ -484,7 +491,7 @@ rebuild = function()
 
   -- 4) Pickups worth doing (your zone, the best zones for your level, dungeon + class quests anywhere)
   local funnel = { available = #available, ["low for the effort (Skipped tab)"] = 0, ["giver in a zone not being used now"] = 0,
-    ["no known giver location"] = 0, listed = 0, ["listed but too high"] = 0, byZone = {} }
+    ["no known giver location"] = 0, listed = 0, ["listed but too high"] = 0, ["listed but needs a group"] = 0, byZone = {} }
   -- zones that fit your level (or your lock): held (too high) pickups there are listed at the bottom, so
   -- "held until ready" never turns into "hidden" just because a zone has nothing doable yet
   local poolZone = {}
@@ -498,7 +505,7 @@ rebuild = function()
       local pts = QD.StarterPoints(rec)
       local zm = zoneOfPoint(pts[1])
       local relevant = rec.classQuest or forced[rec.id] or (rec.dungeon and wantDungeon[rec.dungeon]) or (zm and ((zm == curZone and not lockZone) or topZones[zm]))
-        or (rec.tooHigh and zm and poolZone[zm])
+        or ((rec.tooHigh or rec.groupHold) and zm and poolZone[zm])
       local zsec = zm and WP.ZoneByMap(zm)
       local zname = (zsec and zsec.name) or (zm and WP.MapName(zm)) or "no known location"
       local bz = funnel.byZone[zname]
@@ -511,6 +518,7 @@ rebuild = function()
         funnel.listed = funnel.listed + 1
         bz.listed = bz.listed + 1
         if rec.tooHigh then funnel["listed but too high"] = funnel["listed but too high"] + 1 end
+        if rec.groupHold then funnel["listed but needs a group"] = funnel["listed but needs a group"] + 1 end
       end
       if relevant and #pts > 0 then
         local p = nearestPoint(pts, here)
@@ -527,8 +535,10 @@ rebuild = function()
         local cost = (not rec.dungeon and not logFull and not rec.tooHigh and lc and qcost) and (lc + qcost) or nil
         if logFull then tags[#tags + 1] = "|cffff8040log full|r" end
         if rec.tooHigh then tags[#tags + 1] = "|cffff4040" .. rec.tooHighWhy .. "|r" end
+        if rec.groupHold then tags[#tags + 1] = "|cffff8040elite - needs a group|r" end
         add({ key = "q" .. rec.id, kind = "PICKUP", questID = rec.id, title = QD.QuestName(rec.id),
           xp = xp, cost = cost, unit = v.unit, units = v.units, partial = v.partial, v = v, dungeonQuest = rec.dungeon ~= nil, tooHigh = rec.tooHigh or nil,
+          groupHold = rec.groupHold or nil,
           sub = (pts.giver or "") .. (#tags > 0 and ("  - " .. table.concat(tags, ", ")) or ""), points = pts, point = p })
       end
     end
@@ -719,7 +729,7 @@ rebuild = function()
   -- ocean; within each, bigger known XP first. No location last.
   local function bucket(s)
     if s.noLocation then return 7 end
-    if s.dropped or s.tooHigh then return 6 end
+    if s.dropped or s.tooHigh or s.groupHold then return 6 end
     if s.score then return 1 end
     local dest = s.dest or s.point -- a travel step's arrow is the flight master; its destination is the zone
     if dest and here and V.Yards(here, dest) then return 2 end
@@ -836,19 +846,19 @@ rebuild = function()
     for _, st in ipairs(steps) do
       yld()
       local d = dest(st)
-      if d and not st.noLocation and not st.dropped and not st.tooHigh and yd(here, d) then path[#path + 1] = st end
+      if d and not st.noLocation and not st.dropped and not st.tooHigh and not st.groupHold and yd(here, d) then path[#path + 1] = st end
       if #path >= N.ONWAY_DEPTH then break end
     end
     local inPath = {}
     for i, st in ipairs(path) do inPath[st] = i end
     local function eligible(st)
       if st.noLocation or st.dropped or st.sweepIndex or st.tooHigh then return false end
-      local soloElite = st.questID and V.IsElite(st.questID) and not IsInGroup()
-      -- unranked pickups (cost can't be measured) are never inserted on the way
-      if st.kind == "PICKUP" then return not logFull and not st.dungeonQuest and not soloElite and st.score ~= nil end
+      -- unranked pickups (cost can't be measured) are never inserted on the way. A group quest's pickup can
+      -- be (you'll want it when you group); its objectives can't while you're solo.
+      if st.kind == "PICKUP" then return not logFull and not st.dungeonQuest and st.score ~= nil end
       if st.kind == "TURNIN" then return true end
       -- log work you'll do anyway; includes quests left unranked only because the turn-in is across water
-      if st.kind == "DO" then return not soloElite end
+      if st.kind == "DO" then return not st.groupHold end
       if st.kind == "GET" then return IsInGroup() end -- mallet stops are elite areas
       if st.kind == "TRAIN" then return true end
       return false
@@ -979,12 +989,12 @@ rebuild = function()
     local cur = N.target and N.target.step
     if cur and first and cur.key ~= first.key and first.score and not (zoneStep and first == zoneStep and zoneStep.forced) then
       for _, s in ipairs(steps) do
-        if s.key == cur.key and s.score and s.score <= first.score * 1.25 then chosen = s end
+        if s.key == cur.key and s.score and s.score <= first.score * 1.25 and not s.tooHigh and not s.groupHold then chosen = s end
       end
     end
     if not chosen then
-      -- never point the arrow at a quest held as too high
-      for _, s in ipairs(steps) do if not s.tooHigh then chosen = s break end end
+      -- never point the arrow at a held quest (too high, or needs a group while you're solo)
+      for _, s in ipairs(steps) do if not s.tooHigh and not s.groupHold then chosen = s break end end
     end
   end
   if chosen and chosen.noLocation then chosen = nil end

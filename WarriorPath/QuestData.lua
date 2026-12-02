@@ -843,6 +843,20 @@ function QD.ReadyLevel(id, entry)
   return need, why
 end
 
+-- Green or gray for you, by the game's own difficulty colour (the one on the quest's title). False when
+-- the game can't tell.
+function QD.EasyForYou(id)
+  local lv = QD.QuestLevel(id)
+  if not (lv and GetQuestDifficultyColor and QuestDifficultyColors) then return false end
+  local ok, c = pcall(GetQuestDifficultyColor, lv)
+  if not (ok and type(c) == "table") then return false end
+  for _, name in ipairs({ "standard", "trivial" }) do
+    local d = QuestDifficultyColors[name]
+    if d and (c == d or (c.r == d.r and c.g == d.g and c.b == d.b)) then return true end
+  end
+  return false
+end
+
 -- The quest's level (your log's value first, else QuestieDB) - for the game's difficulty colour
 function QD.QuestLevel(id)
   local e = inLog[id]

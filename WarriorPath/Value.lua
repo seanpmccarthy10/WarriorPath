@@ -273,7 +273,8 @@ function V.EffText(eff)
 end
 
 function V.Judge(v, ref, isClassQuest)
-  if v.elite and not IsInGroup() then return false, "elite - needs a group" end
+  -- group (elite) quests are kept: while you're solo the Navigator lists them held at the bottom
+  if v.elite and not IsInGroup() then return true, nil end
   if isClassQuest then return true, "class quest" end
   if v.leadsTo then return true, "chain leads to " .. v.leadsTo end
   if not v.bestEff then return true, (not v.xp) and "XP unknown - not judged" or "distance unknown - not judged" end

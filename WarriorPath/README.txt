@@ -33,7 +33,9 @@ HOW IT PICKS WHAT TO DO (1.2 - real data only, nothing guessed)
   (needs 5+ quests with known values to judge). See them with reasons in the Skipped tab. Both the
   "typical" figure and the judgement use the whole trip from where you are (ride to the giver + the
   quest). A cost that leaves out a pace you haven't learned yet counts as unknown: not judged, not counted.
-- Elite quests only show when you're in a group.
+- Group (elite) quests while you're solo: listed at the bottom tagged "(needs a group)", never the arrow's
+  target. Their pickup can still be done on the way or at a hub you're at, so it's ready when you group.
+  In a group, or once the game colours the quest green or gray for you, they're ranked like any quest.
 - Directions: hearth (if it lands you closer) -> flight -> Menethil/Theramore boat -> flight -> ride,
   using flight paths you've actually learned. Open any flight master's map once so it learns them.
 - Quest rewards: when there's a choice, WarriorPath leaves it to you.
@@ -65,9 +67,9 @@ PANEL
   dungeon, with the level you'd reach), Drop (quests in your log worth abandoning, with reasons),
   Skipped (restore anything), Done (turn-in history), Stats (session stats).
 - A quest on the Drop list is never recommended: it's shown at the bottom of Next as "(drop?)".
-  Elite quests in your log aren't ranked while you're solo.
+  Group quests in your log are held at the bottom while you're solo (see above).
 - Drop suggestions: failed quests, gray quests (the game cuts their XP), dungeon quests you've
-  out-levelled, elite quests while solo, and - once your pace is learned - quests under 30% of the
+  out-levelled, and - once your pace is learned - quests under 30% of the
   typical XP-per-effort. A quest whose chain is worth finishing or leads to a dungeon quest isn't
   suggested. Ctrl+click opens the game's own Abandon confirmation; Alt+click = keep it.
 - Drag the bottom-right corner to resize. Drag the arrow or the panel to move it.

@@ -478,6 +478,7 @@ local function buildNext()
     list[#list + 1] = {
       text = (s.pinned and "|cffc79c6e>|r " or "") .. (s.sweepIndex and ("|cff69ccf0hub %d/%d|r "):format(s.sweepStop, s.sweepStops) or "")
         .. N.KIND[s.kind].tag .. " " .. diffTitle(s) .. (s.tooHigh and " |cffff4040(too high)|r" or "")
+        .. (s.groupHold and " |cffff8040(needs a group)|r" or "")
         .. (s.dropped and " |cffff8040(drop?)|r" or (s.low and " |cff888888(low)|r" or "")),
       right = right, hl = (s.key == tkey) or (N.locked == s.key),
       onClick = function() N.Lock(s.key) end, onAlt = function() N.Skip(s) end,
