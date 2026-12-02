@@ -1,4 +1,4 @@
-WarriorPath 2.4.2 - free 1-60 leveling guide for WoW Forever, any class (Alliance zones so far)
+WarriorPath 2.4.3 - free 1-60 leveling guide for WoW Forever, any class (Alliance zones so far)
 
 ZONE POOL + CLASSES (2.2)
 - Zones live in Zones\<Faction>\, one file per zone (Zones\Zones.lua explains the fields).
@@ -80,6 +80,8 @@ WHAT IT DOES
   is hidden until you level up (a chat line tells you when that happens).
   The opposite too: a quest a giver actually offers you (quest window or NPC list) is trusted from then on,
   even if QuestieDB's race data or Questie's "not available" check says otherwise.
+  And when Questie's only reason for "not available" is your race while the quest's own race data includes
+  your race, that "no" is ignored (WarriorPath still checks level, prerequisites and the rest itself).
   Ctrl+click a step to lock the arrow on it
   (Ctrl+click again to release). Alt+click to skip it this session.
   Hover a step for details (dungeon prep quests, warrior chain, how to get there).

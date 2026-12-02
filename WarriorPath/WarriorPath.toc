@@ -2,7 +2,7 @@
 ## Title: WarriorPath |cffc79c6e(1-60)|r
 ## Notes: Free leveling guide for WoW Forever, any class: arrow, next steps, zone route by sections, dungeon plan, auto quest accept/turn-in.
 ## Author: Sean (built with Claude)
-## Version: 2.4.2
+## Version: 2.4.3
 ## Category: Quests
 ## OptionalDeps: QuestieDB, Questie
 ## SavedVariables: WarriorPathDB

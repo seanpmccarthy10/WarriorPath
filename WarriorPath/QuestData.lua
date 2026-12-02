@@ -47,9 +47,36 @@ local function questieDoable(id)
     questieDB = mod
   end
   local ok, res = pcall(questieDB.IsDoable, id)
-  if ok and type(res) == "boolean" then questieGate = "active" return res end
+  if ok and type(res) == "boolean" then
+    questieGate = "active"
+    -- Questie can say no for your race when its own data says yes (seen on a Gnome: "Faction requirement"
+    -- for quests their givers then offered). When Questie's only reason is the race check and the quest's
+    -- race data includes your race, that "no" is ignored; everything else is still checked by WarriorPath.
+    if res == false and QD.QuestieRaceWrong(id) then return nil end
+    return res
+  end
   questieGate = "waiting for Questie to finish loading"
   return nil
+end
+
+local raceWrong = {}   -- [questID] = true/false, worked out once per session
+QD.raceOverrides = 0
+function QD.QuestieRaceWrong(id)
+  local v = raceWrong[id]
+  if v ~= nil then return v end
+  v = false
+  local races = QDB and QDB.requiredRaces and select(2, pcall(QDB.requiredRaces, id))
+  if type(races) == "number" and races ~= 0 and raceMask and raceMask > 0
+     and races % (2 * raceMask) >= raceMask -- arithmetic: QuestieDB's bits above 32 don't survive bit.band
+     and questieDB and questieDB.IsDoableVerbose then
+    local ok, txt = pcall(questieDB.IsDoableVerbose, id, false, true, true)
+    if ok and type(txt) == "string" and (txt:find("Race requirement", 1, true) or txt:find("Faction requirement", 1, true)) then
+      v = true
+      QD.raceOverrides = QD.raceOverrides + 1
+    end
+  end
+  raceWrong[id] = v
+  return v
 end
 
 -- Quests a giver has actually offered you (per character). The game showing you the quest is the final
@@ -102,6 +129,9 @@ function QD.PrintStatus()
     QDB and "yes" or "NOT FOUND (arrow uses your quest log + learned spots only)", questieGate,
     ZoneDB and "yes" or "no (using built-in map table)", scanState, #candidates,
     (function() local n = 0 for _ in pairs(WarriorPathCharDB.learned) do n = n + 1 end return n end)())
+  if QD.raceOverrides and QD.raceOverrides > 0 then
+    WP.Print("Questie said 'not your race' for %d quest(s) whose own race data includes you - those were kept.", QD.raceOverrides)
+  end
 end
 
 ---------------------------------------------------------------------------
@@ -562,6 +592,7 @@ function QD.Check(arg)
   else
     WP.Print("  Questie not loaded")
   end
+  WP.Print("  Questie's race verdict overridden (it contradicts the quest's own race data): %s", QD.QuestieRaceWrong(id) and "yes" or "no")
   local code, extra = QD.Explain(id)
   WP.Print("  WarriorPath: %s%s | offered to you before: %s | in the scan: %s", code,
     type(extra) == "table" and (" " .. table.concat(extra, ",")) or (extra and (" " .. tostring(extra)) or ""),

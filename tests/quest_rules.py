@@ -146,7 +146,7 @@ level = 50
 Q[600] = { name = "Orc-only by the data", requiredLevel = 48, questLevel = 52, requiredRaces = 2, startedBy = { { 10838 } } }
 Q[601] = { name = "Questie says no", requiredLevel = 48, questLevel = 52, startedBy = { { 10838 } } }
 Questie = { started = true, db = {} }
-local qdbmod = { IsDoable = function(id) return id ~= 601 end }
+qdbmod = { IsDoable = function(id) return id ~= 601 end }
 local searchmod = { GetDetailFrame = function(_, kind, id) opened = kind .. ":" .. id end }
 QuestieLoader = { ImportModule = function(_, n)
   if n == "QuestieDB" then return qdbmod end
@@ -178,6 +178,25 @@ L.execute('printed = {}')
 r = L.eval('function() return pcall(QD.Check, "zombie cull") end')()
 out = list(L.eval('printed').values())
 check('check by part of the name finds it', any('Zombie Cull' in x for x in out), out[:3])
+
+# Questie's wrong race verdict: ignored only when its reason is race/faction and the quest's own race data includes you
+L.execute(r'''
+Q[602] = { name = "Alliance-wide, Questie says faction", requiredLevel = 48, questLevel = 52, requiredRaces = 4294967373, startedBy = { { 10838 } } }
+Q[603] = { name = "Alliance-wide, Questie says prerequisite", requiredLevel = 48, questLevel = 52, requiredRaces = 4294967373, startedBy = { { 10838 } } }
+Q[604] = { name = "Orc-only, Questie says race", requiredLevel = 48, questLevel = 52, requiredRaces = 2, startedBy = { { 10838 } } }
+qdbmod.IsDoable = function(id) if id == 602 or id == 603 or id == 604 or id == 601 then return false end return true end
+qdbmod.IsDoableVerbose = function(id)
+  if id == 602 then return "Unavailable: Faction requirement", true end
+  if id == 604 then return "Unavailable: Race requirement", true end
+  return "Unavailable: Prerequisite", true
+end
+WarriorPathCharDB.offered = {}
+QD.Rescan()
+''')
+check('Questie says faction for an Alliance-wide quest a Human qualifies for -> kept', '602' in avail() and explain(602) == 'ok', explain(602))
+check('Questie says something else -> still respected', '603' not in avail() and explain(603) == 'questie', explain(603))
+check('Questie says race and the data agrees -> still left out', '604' not in avail(), explain(604))
+check('counted for /wpath status', L.eval('QD.raceOverrides') >= 1)
 
 print('\n%d failures' % len(fails))
 sys.exit(1 if fails else 0)
