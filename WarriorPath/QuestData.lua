@@ -451,6 +451,37 @@ function isAvailable(rec, lvl, ignoreOffers)
   return true
 end
 
+-- /wpath why: for every quest the scan found around your level, the first reason it isn't available
+-- (same checks, same order as isAvailable). Returns { {reason, count, examples}... }, total
+function QD.WhyNot()
+  local lvl = UnitLevel("player")
+  local order, byReason = {}, {}
+  local function note(reason, rec)
+    local r = byReason[reason]
+    if not r then r = { reason = reason, count = 0, examples = {} }; byReason[reason] = r; order[#order + 1] = r end
+    r.count = r.count + 1
+    if #r.examples < 3 then r.examples[#r.examples + 1] = QD.QuestName(rec.id) end
+  end
+  for _, rec in ipairs(candidates) do
+    local id = rec.id
+    local no = notOfferedDB()[id]
+    local doable
+    if rec.rlvl > lvl then note("needs a higher level", rec)
+    elseif inLog[id] then note("already in your quest log", rec)
+    elseif QD.IsDone(id) then note("already done", rec)
+    elseif no and no.lvl >= lvl then note("not offered by its giver when you talked to them", rec)
+    elseif WP.sessionSkip and WP.sessionSkip["q" .. id] then note("skipped this session", rec)
+    else
+      doable = questieDoable(id)
+      if doable == false then note("Questie says not available to you now", rec)
+      elseif doable == nil and rec.gated then note("can't check without Questie", rec)
+      elseif not isAvailable(rec, lvl) then note("prerequisite / exclusive / level cap", rec)
+      else note("AVAILABLE", rec) end
+    end
+  end
+  return order, #candidates, scanState
+end
+
 -- Quests you can pick up now: { rec, name } (static candidates filtered by your history + log)
 function QD.Available()
   local out = {}

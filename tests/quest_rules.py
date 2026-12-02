@@ -127,5 +127,18 @@ L.execute('Questie.started = false')
 r = L.eval('function() return QD.OpenInQuestie(5097) end')()
 check('open in Questie: says why while Questie is still loading', r[0] is False and 'loading' in r[1], r)
 
+# /wpath why: counts per first reason
+L.execute('level = 50; QD.Rescan()')
+order = L.eval('function() local o, total, st = QD.WhyNot(); local t = {} for _, r in ipairs(o) do t[r.reason] = r.count end return t, total, st end')()
+counts, total, st = order[0], order[1], order[2]
+c = dict(counts.items())
+check('why: every scanned quest is counted once', sum(c.values()) == total, (c, total))
+check('why: scan state reported', st == 'done', st)
+check('why: available quests are counted as AVAILABLE', c.get('AVAILABLE', 0) >= 1, c)
+L.execute('WP.sessionSkip = { q500 = true }')
+c2 = dict(L.eval('function() local o = QD.WhyNot(); local t = {} for _, r in ipairs(o) do t[r.reason] = r.count end return t end')().items())
+check('why: a quest skipped this session is counted as skipped', c2.get('skipped this session', 0) == 1, c2)
+L.execute('WP.sessionSkip = {}')
+
 print('\n%d failures' % len(fails))
 sys.exit(1 if fails else 0)

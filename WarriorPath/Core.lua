@@ -2,7 +2,7 @@
 local ADDON, WP = ...
 _G.WarriorPath = WP
 
-WP.version = "2.3.1"
+WP.version = "2.3.2"
 WP.MEDIA = "Interface\\AddOns\\" .. ADDON .. "\\"
 
 local DEFAULTS = {
@@ -437,6 +437,7 @@ local HELP = {
   "/wpath reset  - reset position",
   "/wpath status  - what data sources are active",
   "/wpath perf  - how much time WarriorPath is taking (perf reset to restart the count)",
+  "/wpath why  - why quests near your level are or aren't in the list (counts per reason, with examples)",
 }
 
 SLASH_WARRIORPATH1 = "/wpath"
@@ -502,6 +503,22 @@ SlashCmdList.WARRIORPATH = function(msg)
     WP.Print("version %s", WP.version)
     WP.QuestData.PrintStatus()
     WP.Print("pace: %s (%s)", WP.Pace.Mode() == "time" and "learned - ranking by your real times" or "learning - ranking by XP and distance", WP.Pace.Progress())
+  elseif cmd == "why" then
+    local QD, N = WP.QuestData, WP.Navigator
+    local order, total, state = QD.WhyNot()
+    WP.Print("why these pickups: level %d, %d quests found around your level (scan: %s)%s", UnitLevel("player"), total, tostring(state),
+      WP.LockedZone() and (", zone locked on " .. WP.LockedZone().name) or "")
+    table.sort(order, function(a, b) return a.count > b.count end)
+    for _, r in ipairs(order) do
+      WP.Print("  %s: %d  |cff888888(%s)|r", r.reason, r.count, table.concat(r.examples, ", "))
+    end
+    local f = N.pickupFunnel
+    if f then
+      WP.Print("of the %d available (last list update):", f.available)
+      for _, k in ipairs({ "low for the effort (Skipped tab)", "giver in a zone not being used now", "no known giver location", "listed", "listed but too high" }) do
+        WP.Print("  %s: %d", k, f[k] or 0)
+      end
+    end
   elseif cmd == "perf" then if arg == "reset" then Perf.Reset(); WP.Print("performance meter reset.") else Perf.Print() end
   elseif cmd == "debug" then WarriorPathDB.debug = not WarriorPathDB.debug; WP.Print("debug %s", WarriorPathDB.debug and "on" or "off")
   else for _, l in ipairs(HELP) do WP.Print(l) end end

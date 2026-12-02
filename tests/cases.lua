@@ -306,3 +306,27 @@ do
   WP.FinishJobs()
   WP.Navigator.zoneRanking = savedRank
 end
+
+-- Unlearned flight paths: the slow game lookup runs once, and again only after you learn a flight path
+do
+  local TR = WP.Travel
+  local savedPos, savedWorld, savedTaxi, savedFlights = WP.PlayerPos, WP.WorldPos, C_TaxiMap, WarriorPathCharDB.flights
+  WP.PlayerPos = function() return 1429, 0.5, 0.5, 0, 0, 0 end
+  WP.WorldPos = function(m, x, y) return 0, x * 1000, y * 1000 end
+  local calls = 0
+  local pos = { GetXY = function() return 0.4, 0.4 end }
+  C_TaxiMap = { GetTaxiNodesForMap = function(m)
+    calls = calls + 1
+    return { { name = "Sentinel Hill", position = pos, faction = 0 }, { name = "Stormwind", position = pos, faction = 0 } }
+  end }
+  WarriorPathCharDB.flights = { ["Stormwind"] = { name = "Stormwind", cont = 0 } }
+  local first = TR.UnlearnedNodes()
+  local afterFirst = calls
+  local second = TR.UnlearnedNodes()
+  T("unlearned flight paths: found Sentinel Hill, not the one you know", #first == 1 and first[1].name == "Sentinel Hill", #first)
+  T("unlearned flight paths: second call doesn't ask the game again", calls == afterFirst and second == first, calls - afterFirst)
+  WarriorPathCharDB.flights["Sentinel Hill"] = { name = "Sentinel Hill", cont = 0 }
+  local third = TR.UnlearnedNodes()
+  T("unlearned flight paths: learning one makes it look again", calls > afterFirst and #third == 0, #third)
+  WP.PlayerPos, WP.WorldPos, C_TaxiMap, WarriorPathCharDB.flights = savedPos, savedWorld, savedTaxi, savedFlights
+end

@@ -126,16 +126,26 @@ local function zoneNodes(zoneMap)
 end
 T.ZoneNodes = zoneNodes
 
--- Flight paths on your continent you haven't learned (Alliance/neutral), with map positions
+-- Flight paths on your continent you haven't learned (Alliance/neutral), with map positions.
+-- Asking the game for every zone's flight paths is slow (up to ~40 ms), and the answer only changes when
+-- you learn a flight path, so it's kept per continent until the number of flight paths you know changes.
+local unlearnedCache = {}
 function T.UnlearnedNodes()
   local out, seen = {}, {}
   local map, _, _, pc = WP.PlayerPos()
   if not (map and pc) or not (C_TaxiMap and C_TaxiMap.GetTaxiNodesForMap) then return out end
   local haveHere = false
-  for _, f in pairs(flights()) do if f.cont == pc then haveHere = true break end end
+  local known = 0
+  for _, f in pairs(flights()) do
+    known = known + 1
+    if f.cont == pc then haveHere = true end
+  end
   if not haveHere then return out end -- open a flight map on this continent first
+  local key = pc .. ":" .. known
+  if unlearnedCache[key] then return unlearnedCache[key] end
   local function addFrom(m, nodes)
     for _, n in ipairs(nodes) do
+      WP.MaybeYield()
       local name = shortName(n.name)
       local horde = Enum and Enum.FlightPathFaction and n.faction == Enum.FlightPathFaction.Horde
       if name and n.position and not horde and not seen[name] and not knownNamed(name) then
@@ -157,7 +167,11 @@ function T.UnlearnedNodes()
   end
   local maps = { [WP.ZoneOf(map) or map] = true }
   for _, z in ipairs(WP.Zones or {}) do if z.map then maps[z.map] = true end end
-  for m in pairs(maps) do addFrom(m, zoneNodes(m)) end
+  for m in pairs(maps) do
+    WP.MaybeYield()
+    addFrom(m, zoneNodes(m))
+  end
+  unlearnedCache = { [key] = out }
   return out
 end
 

@@ -44,24 +44,34 @@ local function nearestPoint(points, from)
   return V.NearestTo(from, points)
 end
 
+-- The zone's flight-master hub from the game's flight map (a fixed fact per zone: looked up once and kept;
+-- false = the game lists none there), else the real location of the best quest giver there (or nil)
+local hubCache = {}
 local function zoneHubPoint(z, giverPoint)
   if not z.map then return end
-  if C_TaxiMap and C_TaxiMap.GetTaxiNodesForMap then
-    local ok, nodes = pcall(C_TaxiMap.GetTaxiNodesForMap, z.map)
-    if ok and type(nodes) == "table" then
-      local fallback
-      for _, n in ipairs(nodes) do
-        local horde = Enum and Enum.FlightPathFaction and n.faction == Enum.FlightPathFaction.Horde
-        if n.position and not horde then
-          local x, y = n.position:GetXY()
-          if n.name and z.hub and n.name:find(z.hub, 1, true) then return { map = z.map, x = x, y = y, label = n.name } end
-          fallback = fallback or { map = z.map, x = x, y = y, label = n.name }
+  local key = z.map .. ":" .. tostring(z.hub)
+  local hub = hubCache[key]
+  if hub == nil then
+    hub = false
+    if C_TaxiMap and C_TaxiMap.GetTaxiNodesForMap then
+      local ok, nodes = pcall(C_TaxiMap.GetTaxiNodesForMap, z.map)
+      if ok and type(nodes) == "table" then
+        local fallback
+        for _, n in ipairs(nodes) do
+          local horde = Enum and Enum.FlightPathFaction and n.faction == Enum.FlightPathFaction.Horde
+          if n.position and not horde then
+            local x, y = n.position:GetXY()
+            if n.name and z.hub and n.name:find(z.hub, 1, true) then hub = { map = z.map, x = x, y = y, label = n.name } break end
+            fallback = fallback or { map = z.map, x = x, y = y, label = n.name }
+          end
         end
+        if not hub then hub = fallback or false end
+        hubCache[key] = hub
       end
-      if fallback then return fallback end
     end
   end
-  return giverPoint -- the real location of the best quest giver there (or nil)
+  if hub then return hub end
+  return giverPoint
 end
 N.ZoneHubPoint = zoneHubPoint
 
@@ -456,12 +466,21 @@ rebuild = function()
   mark("3b drop list")
 
   -- 4) Pickups worth doing (your zone, the best zones for your level, dungeon + class quests anywhere)
+  local funnel = { available = #available, ["low for the effort (Skipped tab)"] = 0, ["giver in a zone not being used now"] = 0,
+    ["no known giver location"] = 0, listed = 0, ["listed but too high"] = 0 }
   for _, rec in ipairs(available) do
     yld()
+    if not rec.keep then funnel["low for the effort (Skipped tab)"] = funnel["low for the effort (Skipped tab)"] + 1 end
     if rec.keep then
       local pts = QD.StarterPoints(rec)
       local zm = zoneOfPoint(pts[1])
       local relevant = rec.classQuest or forced[rec.id] or (rec.dungeon and wantDungeon[rec.dungeon]) or (zm and ((zm == curZone and not lockZone) or topZones[zm]))
+      if not relevant then funnel["giver in a zone not being used now"] = funnel["giver in a zone not being used now"] + 1
+      elseif #pts == 0 then funnel["no known giver location"] = funnel["no known giver location"] + 1
+      else
+        funnel.listed = funnel.listed + 1
+        if rec.tooHigh then funnel["listed but too high"] = funnel["listed but too high"] + 1 end
+      end
       if relevant and #pts > 0 then
         local p = nearestPoint(pts, here)
         local v = rec.v
@@ -485,6 +504,7 @@ rebuild = function()
   end
 
   mark("4 pickups")
+  N.pickupFunnel = funnel
   -- 5) Dungeons: ranked with your own run data; listed (not ranked) until you have some
   for _, r in ipairs(dungeons) do
     local d = r.dungeon

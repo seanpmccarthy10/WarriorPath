@@ -1,4 +1,4 @@
-WarriorPath 2.3.1 - free 1-60 leveling guide for WoW Forever, any class (Alliance zones so far)
+WarriorPath 2.3.2 - free 1-60 leveling guide for WoW Forever, any class (Alliance zones so far)
 
 ZONE POOL + CLASSES (2.2)
 - Zones live in Zones\<Faction>\, one file per zone (Zones\Zones.lua explains the fields).
@@ -91,6 +91,9 @@ WHAT IT DOES
   runs in the background at most 2 ms per frame, spread over as many frames as it needs. The list is
   rebuilt when you've moved 20 yards (or every 30 s) and right away on quest, level, group and zone
   changes. /wpath perf shows the longest frame WarriorPath used and any skips (frames over 16.7 ms).
+- /wpath why: for the quests around your level, how many are available and the first reason each other
+  one isn't (in your log, done, needs a higher level, Questie says not available, prerequisite...), with
+  examples; then why available ones aren't in the list (low for the effort, zone not in use, ...).
 - It works out the next step from your real quest log, what you've completed, and QuestieDB's
   Forever quest data (givers, objectives, turn-ins, prerequisites). It is not a fixed script, so
   quests you've already done or skipped never show up.
