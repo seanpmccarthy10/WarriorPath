@@ -83,25 +83,20 @@ local function findTrainers()
   if set and set.ver == ver then trainerScan = "done" return end
   trainerScan = "running"
   local ids = NpcDB.GetAllIds() or {}
-  local found, i = {}, 0
-  local ticker
-  ticker = C_Timer.NewTicker(0.02, function()
-    for _ = 1, 400 do
-      i = i + 1
-      local id = ids[i]
-      if not id then
-        ticker:Cancel()
-        WarriorPathDB.trainerSets[title] = { ids = found, ver = ver }
-        trainerScan = "done"
-        return
-      end
+  local found = {}
+  WP.StartJob("trainer scan", function()
+    for _, id in ipairs(ids) do
+      WP.MaybeYield()
       local ok, sub = pcall(NpcDB.subName, id)
       if ok and sub == title then
         local ok2, f = pcall(NpcDB.friendlyToFaction, id)
         if ok2 and (not f or f:find("A", 1, true)) then found[#found + 1] = id end
       end
     end
-  end)
+  end, function()
+    WarriorPathDB.trainerSets[title] = { ids = found, ver = ver }
+    trainerScan = "done"
+  end, function() trainerScan = "idle" end)
 end
 
 local function trainerIds()
@@ -224,9 +219,34 @@ local function finalize(steps, s)
   steps[#steps + 1] = s
 end
 
+-- The rebuild runs as a background job, a little each frame (see WP.StartJob in Core.lua), so it can
+-- never hold up a frame. A request while one is running queues exactly one more rebuild after it.
+local rebuild
+local job, dirty
+local waiters = {}
+local function runWaiters()
+  local w = waiters; waiters = {}
+  for _, fn in ipairs(w) do fn() end
+end
 function N.Refresh()
+  if job then dirty = true return end
+  job = WP.StartJob("rebuild", rebuild,
+    function() job = nil; if dirty then dirty = false; N.Refresh() else runWaiters() end end,
+    function() job = nil; dirty = false; runWaiters() end)
+end
+-- run fn once a fresh rebuild has finished (chat reports that need up-to-date results)
+function N.WhenReady(fn)
+  waiters[#waiters + 1] = fn
+  N.Refresh()
+end
+function N.Busy() return job ~= nil end
+
+rebuild = function()
   QD, V = WP.QuestData, WP.Value
   if not (QD and V) then return end
+  local yld = WP.MaybeYield
+  local mark = (WP.Perf and WP.Perf.Mark) or function() end
+  if WP.Perf then WP.Perf.Begin() end
   QD.ReadLog()
   local lvl = UnitLevel("player")
   local mode = V.Mode()
@@ -235,6 +255,7 @@ function N.Refresh()
   local here = (map and x) and { map = map, x = x, y = y } or nil
   local curZone = map and WP.ZoneOf(map)
   local available = QD.Available()
+  mark("0 read log + available quests")
 
   -- cost of getting from you to a point (nil = other continent / unknown)
   -- across water: the best boat leg, costed with real dock positions + your own measured trip time
@@ -251,6 +272,7 @@ function N.Refresh()
   -- 1) Judge every available quest
   local evals, filtered = {}, {}
   for _, rec in ipairs(available) do
+    yld()
     rec.v = V.Evaluate(rec.id)
     if not rec.dungeon and not rec.v.elite then evals[#evals + 1] = rec.v end
   end
@@ -261,6 +283,7 @@ function N.Refresh()
   local wantDungeon = {}
   for _, r in ipairs(dungeons) do if #r.inLog + #r.available >= 2 then wantDungeon[r.dungeon] = r end end
   for _, rec in ipairs(available) do
+    yld()
     local keep, why
     if rec.dungeon then keep, why = true, "for " .. rec.dungeon.name
     else keep, why = V.Judge(rec.v, ref, rec.classQuest) end
@@ -270,6 +293,7 @@ function N.Refresh()
   end
   table.sort(filtered, function(a, b) return (a.v.bestEff or 0) > (b.v.bestEff or 0) end)
   N.filtered = filtered
+  mark("1 judge quests + dungeons")
 
   -- 2) XP waiting in each zone (kept pickups + your log), and the best giver there
   local zoneXP, zoneCount, zoneGiver, zoneLog, zoneList = {}, {}, {}, {}, {}
@@ -278,7 +302,9 @@ function N.Refresh()
     table.insert(zoneList[zm], { title = title, xp = xp, tag = tag })
   end
   for _, rec in ipairs(available) do
-    if rec.keep and not rec.dungeon then
+    yld()
+    rec.tooHigh, rec.tooHighWhy = QD.TooHigh(rec.id, nil, lvl)
+    if rec.keep and not rec.dungeon and not rec.tooHigh then
       local pts = QD.StarterPoints(rec)
       local zm = zoneOfPoint(pts[1])
       local xp = rec.v.chainXP or rec.v.xp
@@ -293,8 +319,10 @@ function N.Refresh()
     end
   end
   for _, e in ipairs(QD.log or {}) do
+    yld()
     local zm = QD.AreaToMap(QD.QuestZoneArea(e.id)); zm = zm and WP.ZoneOf(zm)
     local xp = V.XP(e.id)
+    if not e.complete and QD.TooHigh(e.id, e, lvl) then xp = nil end -- held: not counted yet
     if zm and xp then
       zoneXP[zm] = (zoneXP[zm] or 0) + xp; zoneCount[zm] = (zoneCount[zm] or 0) + 1
       zoneLog[zm] = (zoneLog[zm] or 0) + 1
@@ -303,6 +331,7 @@ function N.Refresh()
   end
   local zones = rankZones(zoneXP, zoneCount)
   N.zoneRanking, N.dungeonRanking = zones, dungeons
+  mark("2 XP per zone")
   -- pool: pickups in every zone that fits your level compete on XP against their real cost
   -- (with a zone lock, only the locked zone)
   local lockZone = WP.LockedZone()
@@ -324,6 +353,7 @@ function N.Refresh()
   -- 3) Your quest log
   local dungeonLog = {}
   for _, e in ipairs(QD.log or {}) do
+    yld()
     local xp = V.XP(e.id)
     local d = WP.DungeonForArea(QD.QuestZoneArea(e.id))
     local elite = V.IsElite(e.id) and not IsInGroup()
@@ -356,16 +386,20 @@ function N.Refresh()
         if p and p.label then subtxt = "-> " .. p.label .. ":  " .. subtxt end
         if elite then cost = nil end -- needs a group: not recommended while solo
         if elite then subtxt = subtxt .. "  |cffff8040(elite - group up)|r" end
+        local high, highWhy = QD.TooHigh(e.id, e, lvl)
+        if high then cost = nil; subtxt = "|cffff4040" .. highWhy .. "|r  " .. subtxt end
         add({ key = "d" .. e.id, kind = "DO", questID = e.id, title = e.title, xp = xp, cost = p and cost or nil, unit = unit,
-          units = units, partial = partial, sub = subtxt, points = pts, point = p, noLocation = not p })
+          units = units, partial = partial, sub = subtxt, points = pts, point = p, noLocation = not p, tooHigh = high or nil })
       end
     end
   end
   N.logStats = stats
+  mark("3 your quest log")
 
   -- 3b) Quests worth dropping from your log (real reasons only; you confirm each abandon yourself)
   local drops, keep = {}, WarriorPathCharDB.keepQuest or {}
   for _, e in ipairs(QD.log or {}) do
+    yld()
     if not e.complete and not keep[e.id] then
       local reasons = {}
       local xp = V.XP(e.id)
@@ -403,6 +437,7 @@ function N.Refresh()
   local dropSet = {}
   for _, d in ipairs(drops) do dropSet[d.id] = d end
   for _, st in ipairs(steps) do
+    yld()
     if st.questID and dropSet[st.questID] then
       -- the Drop list says don't do it: never recommend it (listed at the bottom, not ranked)
       st.low, st.dropped, st.score = true, true, nil
@@ -418,9 +453,11 @@ function N.Refresh()
     if okM and WP.Usable(maxQ) and maxQ > 0 and WP.Usable(numQuests) then logFull = numQuests >= maxQ end
   end
   N.logFull = logFull
+  mark("3b drop list")
 
   -- 4) Pickups worth doing (your zone, the best zones for your level, dungeon + class quests anywhere)
   for _, rec in ipairs(available) do
+    yld()
     if rec.keep then
       local pts = QD.StarterPoints(rec)
       local zm = zoneOfPoint(pts[1])
@@ -437,15 +474,17 @@ function N.Refresh()
         if rec.why then tags[#tags + 1] = rec.why end
         -- dungeon quests: their real cost includes the run, so they're listed (by XP) but not ranked.
         -- With a full log nothing can be picked up, so pickups aren't ranked either.
-        local cost = (not rec.dungeon and not logFull and lc and qcost) and (lc + qcost) or nil
+        local cost = (not rec.dungeon and not logFull and not rec.tooHigh and lc and qcost) and (lc + qcost) or nil
         if logFull then tags[#tags + 1] = "|cffff8040log full|r" end
+        if rec.tooHigh then tags[#tags + 1] = "|cffff4040" .. rec.tooHighWhy .. "|r" end
         add({ key = "q" .. rec.id, kind = "PICKUP", questID = rec.id, title = QD.QuestName(rec.id),
-          xp = xp, cost = cost, unit = v.unit, units = v.units, partial = v.partial, v = v, dungeonQuest = rec.dungeon ~= nil,
+          xp = xp, cost = cost, unit = v.unit, units = v.units, partial = v.partial, v = v, dungeonQuest = rec.dungeon ~= nil, tooHigh = rec.tooHigh or nil,
           sub = (pts.giver or "") .. (#tags > 0 and ("  - " .. table.concat(tags, ", ")) or ""), points = pts, point = p })
       end
     end
   end
 
+  mark("4 pickups")
   -- 5) Dungeons: ranked with your own run data; listed (not ranked) until you have some
   for _, r in ipairs(dungeons) do
     local d = r.dungeon
@@ -513,9 +552,11 @@ function N.Refresh()
     end
   end
 
+  mark("5-6 dungeons, mallet, trainer")
   -- 7) Moving zones: your zone has little left, or isn't one of the best for your level
   local localWork, logWork = 0, 0
   for _, s in ipairs(steps) do
+    yld()
     if s.score and s.point and zoneOfPoint(s.point) == curZone then localWork = localWork + 1 end
     -- any turn-in/objective you can reach on this continent counts, even if its XP is unknown
     if (s.kind == "TURNIN" or s.kind == "DO") and s.point and here and V.Yards(here, s.point) then logWork = logWork + 1 end
@@ -528,6 +569,7 @@ function N.Refresh()
   if not (best and best.locked) then
     local bestRatio, bestKnown
     for _, r in ipairs(zones) do
+      yld()
       if r.xp > 0 and r.zone.map ~= curZone then
         local hub = zoneHubPoint(r.zone, zoneGiver[r.zone.map] and zoneGiver[r.zone.map].point)
         local c = hub and legCost(hub)
@@ -560,11 +602,12 @@ function N.Refresh()
     end
   end
 
+  mark("7 zone move")
   -- Order: ranked by score; then unranked steps you can reach on this continent; then ones across the
   -- ocean; within each, bigger known XP first. No location last.
   local function bucket(s)
     if s.noLocation then return 7 end
-    if s.dropped then return 6 end
+    if s.dropped or s.tooHigh then return 6 end
     if s.score then return 1 end
     local dest = s.dest or s.point -- a travel step's arrow is the flight master; its destination is the zone
     if dest and here and V.Yards(here, dest) then return 2 end
@@ -572,8 +615,10 @@ function N.Refresh()
     if s.xp then return 4 end
     return 5
   end
+  local bk = {}
+  for _, st in ipairs(steps) do bk[st] = bucket(st); yld() end
   table.sort(steps, function(a, b)
-    local ba, bb = bucket(a), bucket(b)
+    local ba, bb = bk[a], bk[b]
     if ba ~= bb then return ba < bb end
     if ba == 1 then return a.score < b.score end
     return (a.xp or 0) > (b.xp or 0)
@@ -584,22 +629,27 @@ function N.Refresh()
     table.insert(steps, 1, zoneStep)
   end
 
+  mark("8 sort steps")
   -- Hub sweep: worthwhile pickups and turn-ins clustered around you get done in one pass before you leave.
   -- A stop joins the hub if it's within HUB_RADIUS yards of you or of another stop already in it.
   N.sweep = nil
   if WP.Opt("sweep") and here then
     local cand = {}
     for _, st in ipairs(steps) do
-      if ((st.kind == "PICKUP" and not logFull) or st.kind == "TURNIN") and st.point and not st.noLocation then cand[#cand + 1] = st end
+      -- pickups only when ranked: a quest whose cost can't be measured (e.g. turn-in on another continent) is never slipped in
+      if ((st.kind == "PICKUP" and not logFull and st.score) or st.kind == "TURNIN") and st.point and not st.noLocation then cand[#cand + 1] = st end
     end
     local inHub, frontier = {}, {}
     for _, st in ipairs(cand) do
+      yld()
       local y = V.Yards(here, st.point)
       if y and y <= N.HUB_RADIUS then inHub[st] = true; frontier[#frontier + 1] = st end
     end
     while #frontier > 0 do
+      yld()
       local a = table.remove(frontier)
       for _, b in ipairs(cand) do
+        yld()
         if not inHub[b] then
           local y = V.Yards(a.point, b.point)
           if y and y <= N.HUB_RADIUS then inHub[b] = true; frontier[#frontier + 1] = b end
@@ -609,6 +659,7 @@ function N.Refresh()
     -- merge steps at the same spot (same NPC) into one stop
     local stops = {}
     for _, st in ipairs(cand) do
+      yld()
       if inHub[st] then
         local placed
         for _, stop in ipairs(stops) do
@@ -626,6 +677,7 @@ function N.Refresh()
       while #left > 0 do
         local bi, by = 1, math.huge
         for i, stop in ipairs(left) do
+          yld()
           local y = V.Yards(from, stop.point) or math.huge
           if y < by then bi, by = i, y end
         end
@@ -660,6 +712,7 @@ function N.Refresh()
     end
   end
 
+  mark("9 hub sweep")
   -- On the way: fit errands, pickups, turn-ins and log work into the stretch of your path where they add the
   -- least travel. A stop that's in your path already only moves to the front when doing it now adds less
   -- than where it is. Real distances only (your speed turns yards into time, which gives the same answer).
@@ -669,16 +722,18 @@ function N.Refresh()
     local yd = V.Yards
     local path = {}
     for _, st in ipairs(steps) do
+      yld()
       local d = dest(st)
-      if d and not st.noLocation and not st.dropped and yd(here, d) then path[#path + 1] = st end
+      if d and not st.noLocation and not st.dropped and not st.tooHigh and yd(here, d) then path[#path + 1] = st end
       if #path >= N.ONWAY_DEPTH then break end
     end
     local inPath = {}
     for i, st in ipairs(path) do inPath[st] = i end
     local function eligible(st)
-      if st.noLocation or st.dropped or st.sweepIndex then return false end
+      if st.noLocation or st.dropped or st.sweepIndex or st.tooHigh then return false end
       local soloElite = st.questID and V.IsElite(st.questID) and not IsInGroup()
-      if st.kind == "PICKUP" then return not logFull and not st.dungeonQuest and not soloElite end
+      -- unranked pickups (cost can't be measured) are never inserted on the way
+      if st.kind == "PICKUP" then return not logFull and not st.dungeonQuest and not soloElite and st.score ~= nil end
       if st.kind == "TURNIN" then return true end
       -- log work you'll do anyway; includes quests left unranked only because the turn-in is across water
       if st.kind == "DO" then return not soloElite end
@@ -714,6 +769,7 @@ function N.Refresh()
     for _, st in ipairs(steps) do cands[#cands + 1] = st end
     if train then cands[#cands + 1] = train end
     for _, st in ipairs(cands) do
+      yld()
       local p = dest(st)
       if p and path[1] and eligible(st) and yd(here, p) then
         local slot, best, now, owner, n = bestSlot(st, p)
@@ -741,10 +797,12 @@ function N.Refresh()
     if path[1] then
       local dests = {}
       for _, st in ipairs(steps) do
+        yld()
         local d = dest(st)
         if d and not st.noLocation and not st.dropped then dests[#dests + 1] = d end
       end
       for _, node in ipairs(WP.Travel.UnlearnedNodes()) do
+        yld()
         if not WP.sessionSkip["fp" .. node.name] then
           local fake = {}
           local slot, best, _, owner = bestSlot(fake, node.point)
@@ -794,6 +852,7 @@ function N.Refresh()
     end
   end
 
+  mark("10 on the way + flight paths")
   -- Target: your click wins; otherwise keep the current one unless something is clearly better
   local chosen
   if N.locked then
@@ -811,7 +870,10 @@ function N.Refresh()
         if s.key == cur.key and s.score and s.score <= first.score * 1.25 then chosen = s end
       end
     end
-    chosen = chosen or first
+    if not chosen then
+      -- never point the arrow at a quest held as too high
+      for _, s in ipairs(steps) do if not s.tooHigh then chosen = s break end end
+    end
   end
   if chosen and chosen.noLocation then chosen = nil end
 
@@ -835,8 +897,11 @@ function N.Refresh()
   N.train = train
   N.target = chosen and { step = chosen, point = (N.route and N.route.point) or chosen.point } or nil
   N.noPos = not here
+  mark("11 target + directions")
   if WP.UI then WP.UI.Update() end
+  mark("12 panel redraw")
   if WP.Pins then WP.Pins.Update() end
+  mark("13 map pins + waypoint")
 end
 
 function N.Lock(key)
@@ -903,10 +968,11 @@ function N.PrintEffort()
 end
 
 function N.PrintDrops()
-  N.Refresh()
-  if #(N.drops or {}) == 0 then WP.Print("nothing in your log is worth dropping right now.") return end
-  WP.Print("%d quest(s) you could drop (open the Drop tab to abandon with a click):", #N.drops)
-  for i, d in ipairs(N.drops) do WP.Print("  %d. %s - %s", i, d.title, table.concat(d.reasons, "; ")) end
+  N.WhenReady(function()
+    if #(N.drops or {}) == 0 then WP.Print("nothing in your log is worth dropping right now.") return end
+    WP.Print("%d quest(s) you could drop (open the Drop tab to abandon with a click):", #N.drops)
+    for i, d in ipairs(N.drops) do WP.Print("  %d. %s - %s", i, d.title, table.concat(d.reasons, "; ")) end
+  end)
 end
 
 function N.ForceInclude(questID, on)
@@ -926,44 +992,48 @@ local function fmtStep(i, st)
 end
 
 function N.PrintAll()
-  N.Refresh()
-  WP.Print("all %d steps (%s):", #N.display, N.mode == "time" and "ranked by your pace" or "ranked by XP and distance - still learning your pace")
-  for i, st in ipairs(N.display) do WP.Print(fmtStep(i, st)) end
+  N.WhenReady(function()
+    WP.Print("all %d steps (%s):", #N.display, N.mode == "time" and "ranked by your pace" or "ranked by XP and distance - still learning your pace")
+    for i, st in ipairs(N.display) do WP.Print(fmtStep(i, st)) end
+  end)
 end
 
 function N.PrintSkipped()
-  N.Refresh()
-  WP.Print("%d quests skipped as low for the effort (typical now: %s):", #N.filtered, V.EffText(N.ref))
-  for i, f in ipairs(N.filtered) do
-    WP.Print("  %d. %s - %s", i, f.title, f.why or "")
-  end
+  N.WhenReady(function()
+    WP.Print("%d quests skipped as low for the effort (typical now: %s):", #N.filtered, V.EffText(N.ref))
+    for i, f in ipairs(N.filtered) do
+      WP.Print("  %d. %s - %s", i, f.title, f.why or "")
+    end
+  end)
 end
 
 function N.PrintZones()
-  N.Refresh()
-  WP.Print("zones in your pool at level %d (their level range fits yours), by XP worth doing there:", UnitLevel("player"))
-  for i, r in ipairs(N.zoneRanking or {}) do
-    local z = r.zone
-    WP.Print("  %d. %s (%d-%d)%s: %s XP across %d quests%s", i, z.name, z.min, z.max, r.locked and " |cff69ccf0[locked]|r" or "",
-      V.Short(r.xp), r.quests, z.note and (" - " .. z.note) or "")
-  end
+  N.WhenReady(function()
+    WP.Print("zones in your pool at level %d (their level range fits yours), by XP worth doing there:", UnitLevel("player"))
+    for i, r in ipairs(N.zoneRanking or {}) do
+      local z = r.zone
+      WP.Print("  %d. %s (%d-%d)%s: %s XP across %d quests%s", i, z.name, z.min, z.max, r.locked and " |cff69ccf0[locked]|r" or "",
+        V.Short(r.xp), r.quests, z.note and (" - " .. z.note) or "")
+    end
+  end)
 end
 
 function N.PrintDungeons()
-  N.Refresh()
-  WP.Print("dungeons for level %d:", UnitLevel("player"))
-  for _, r in ipairs(N.dungeonRanking or {}) do
-    local d = r.dungeon
-    WP.Print("  |cffa335ee%s|r (%d-%d): %d quest(s) in log, %d to pick up (%s quest XP)", d.name, d.min, d.max, #r.inLog, #r.available, V.Short(r.questXP))
-    for _, rec in ipairs(r.available) do
-      local pts = QD.StarterPoints(rec)
-      local p = pts[1]
-      WP.Print("     - %s%s", QD.QuestName(rec.id),
-        p and (" from %s, %s %.0f,%.0f"):format(pts.giver or "?", WP.MapName(p.map), p.x * 100, p.y * 100) or "")
+  N.WhenReady(function()
+    WP.Print("dungeons for level %d:", UnitLevel("player"))
+    for _, r in ipairs(N.dungeonRanking or {}) do
+      local d = r.dungeon
+      WP.Print("  |cffa335ee%s|r (%d-%d): %d quest(s) in log, %d to pick up (%s quest XP)", d.name, d.min, d.max, #r.inLog, #r.available, V.Short(r.questXP))
+      for _, rec in ipairs(r.available) do
+        local pts = QD.StarterPoints(rec)
+        local p = pts[1]
+        WP.Print("     - %s%s", QD.QuestName(rec.id),
+          p and (" from %s, %s %.0f,%.0f"):format(pts.giver or "?", WP.MapName(p.map), p.x * 100, p.y * 100) or "")
+      end
+      if d.prep then WP.Print("     Prep: %s", d.prep) end
+      local cn = WP.ClassDungeonNote(d.name)
+      if cn then WP.Print("     %s", cn) end
+      if d.route then WP.Print("     Getting there: %s", d.route) end
     end
-    if d.prep then WP.Print("     Prep: %s", d.prep) end
-    local cn = WP.ClassDungeonNote(d.name)
-    if cn then WP.Print("     %s", cn) end
-    if d.route then WP.Print("     Getting there: %s", d.route) end
-  end
+  end)
 end

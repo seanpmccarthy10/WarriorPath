@@ -71,9 +71,24 @@ PANEL
 WHAT IT DOES
 - Arrow (top of screen) pointing at your next step, with distance. Green = you're facing it.
 - Step list under the arrow: TURN IN / DO / PICK UP / DUNGEON / TRAIN / TRAVEL.
-  Plain clicks do nothing (hover a step to read it). Ctrl+click a step to lock the arrow on it
+  Plain clicks change nothing (hover a step to read it). A plain click on a quest step
+  (PICK UP, DO, TURN IN) opens Questie's Quest Details window for it, incl. Questie's "Doable" line.
+  Pickups whose cost can't be measured ("unranked") are never slipped in on the way or in a hub sweep.
+  When you talk to a quest giver, any quest QuestieDB says it starts that it doesn't actually offer you
+  is hidden until you level up (a chat line tells you when that happens).
+  Ctrl+click a step to lock the arrow on it
   (Ctrl+click again to release). Alt+click to skip it this session.
   Hover a step for details (dungeon prep quests, warrior chain, how to get there).
+- Too high for you: a quest 3+ levels above you is held - listed at the bottom as "(too high)", never
+  the arrow target or a detour, not counted in zone XP, and back on its own once you reach the level
+  shown ("ready at level N"). Kill/loot objectives are judged by the real level of the (hostile)
+  monsters that can do them; objects, places and friendly markers (e.g. the Andorhal towers) by the
+  quest's own level; deliveries and talk-to quests are never held. Finished objectives don't count.
+- Step titles use the game's own quest difficulty colour (gray/green/yellow/orange/red).
+- No effect on the game's frame rate: all heavy work (rebuilding the list, reading QuestieDB, the Plan)
+  runs in the background at most 2 ms per frame, spread over as many frames as it needs. The list is
+  rebuilt when you've moved 20 yards (or every 30 s) and right away on quest, level, group and zone
+  changes. /wpath perf shows the longest frame WarriorPath used and any skips (frames over 16.7 ms).
 - It works out the next step from your real quest log, what you've completed, and QuestieDB's
   Forever quest data (givers, objectives, turn-ins, prerequisites). It is not a fixed script, so
   quests you've already done or skipped never show up.

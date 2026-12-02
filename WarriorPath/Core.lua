@@ -2,7 +2,7 @@
 local ADDON, WP = ...
 _G.WarriorPath = WP
 
-WP.version = "2.2.0"
+WP.version = "2.3.0"
 WP.MEDIA = "Interface\\AddOns\\" .. ADDON .. "\\"
 
 local DEFAULTS = {
@@ -169,6 +169,216 @@ WP.On("ADDON_LOADED", function(_, name)
   WarriorPathCharDB.forceInclude = WarriorPathCharDB.forceInclude or {}
 end)
 
+
+---------------------------------------------------------------------------
+-- Background work, sliced so the game never waits on WarriorPath.
+-- Every heavy job (rebuilding the step list, scanning QuestieDB, the Plan) runs as a coroutine. Each
+-- frame, all jobs together get at most BUDGET_MS of work; a job hands control back (WP.MaybeYield) as
+-- soon as its slice is used up and carries on next frame. Bigger jobs take more frames, never longer frames.
+---------------------------------------------------------------------------
+WP.BUDGET_MS = 2
+local jobs = {}
+local spent, sliceT0, sliceEnd, currentCo = 0, nil, 0, nil
+local workClock = 0
+local now = debugprofilestop or function() return GetTime() * 1000 end
+
+-- work time (ms) used by background jobs so far; inside a job it includes the running slice
+function WP.WorkNow()
+  return workClock + (sliceT0 and (now() - sliceT0) or 0)
+end
+function WP.InJob() return currentCo ~= nil and coroutine.running() == currentCo end
+
+-- Call inside loops of anything a job runs. Outside a job (or inside someone else's coroutine) it does nothing.
+function WP.MaybeYield()
+  if currentCo and coroutine.running() == currentCo and now() >= sliceEnd then coroutine.yield() end
+end
+
+-- name: label for /wpath perf; fn: the work; onDone(job) / onError(job, err): called when it ends
+function WP.StartJob(name, fn, onDone, onError)
+  local job = { name = name, co = coroutine.create(fn), onDone = onDone, onError = onError, work = 0, frames = 0 }
+  jobs[#jobs + 1] = job
+  return job
+end
+function WP.CancelJob(job)
+  for i, j in ipairs(jobs) do if j == job then table.remove(jobs, i) return end end
+end
+
+local Perf = { stats = {}, since = 0, sections = {}, jobs = {} }
+WP.Perf = Perf
+local HITCH_MS = 16.7
+
+local function step()
+  spent = 0
+  if #jobs == 0 then return end
+  local i = 1
+  while i <= #jobs and spent < WP.BUDGET_MS do
+    local job = jobs[i]
+    sliceT0 = now()
+    sliceEnd = sliceT0 + (WP.BUDGET_MS - spent)
+    currentCo = job.co
+    local ok, err = coroutine.resume(job.co)
+    local dt = now() - sliceT0
+    sliceT0, currentCo = nil, nil
+    workClock, spent = workClock + dt, spent + dt
+    job.work, job.frames = job.work + dt, job.frames + 1
+    if not ok or coroutine.status(job.co) == "dead" then
+      table.remove(jobs, i)
+      Perf.JobEnded(job, ok and nil or err)
+      if ok then
+        if job.onDone then job.onDone(job) end
+      else
+        WP.Debug("%s error: %s", job.name, tostring(err))
+        if job.onError then job.onError(job, err) end
+      end
+    else
+      i = i + 1
+    end
+  end
+  Perf.Frame(spent)
+end
+local driver = CreateFrame("Frame")
+driver:SetScript("OnUpdate", step)
+
+-- Run every queued job to the end now, one frame's slice at a time (offline tests; never called in game)
+function WP.FinishJobs(maxFrames)
+  for _ = 1, maxFrames or 100000 do
+    if #jobs == 0 then return true end
+    step()
+  end
+  return #jobs == 0
+end
+
+---------------------------------------------------------------------------
+-- Performance meter (/wpath perf). Times WarriorPath's own work with debugprofilestop(), which costs
+-- almost nothing, so it stays on. A "skip" is a frame where WarriorPath alone used more than a 60 fps
+-- frame (16.7 ms): the game can't draw while it runs.
+---------------------------------------------------------------------------
+local frameStat = { n = 0, total = 0, max = 0, over = 0, skips = 0 }
+function Perf.Frame(ms)
+  if not Perf.installed then return end
+  frameStat.n, frameStat.total = frameStat.n + 1, frameStat.total + ms
+  if ms > frameStat.max then frameStat.max = ms end
+  if ms > WP.BUDGET_MS * 1.5 then frameStat.over = frameStat.over + 1 end
+  if ms > HITCH_MS then frameStat.skips = frameStat.skips + 1 end
+end
+
+function Perf.JobEnded(job, err)
+  if not Perf.installed then return end
+  local st = Perf.jobs[job.name]
+  if not st then st = { n = 0, work = 0, maxWork = 0, frames = 0, maxFrames = 0, errors = 0 }; Perf.jobs[job.name] = st end
+  st.n, st.work, st.frames = st.n + 1, st.work + job.work, st.frames + job.frames
+  if job.work > st.maxWork then st.maxWork = job.work end
+  if job.frames > st.maxFrames then st.maxFrames = job.frames end
+  if err then st.errors, st.err = st.errors + 1, tostring(err) end
+end
+
+-- inside a job, time = work time (waiting frames don't count); outside, wall time
+local function clock() if sliceT0 then return WP.WorkNow() end return now() end
+
+local function record(st, t0, ...)
+  local ms = clock() - t0
+  st.n, st.total = st.n + 1, st.total + ms
+  if ms > st.max then st.max = ms end
+  return ...
+end
+
+local function wrap(tbl, key, label)
+  local fn = tbl and tbl[key]
+  if type(fn) ~= "function" then return end
+  local st = { n = 0, total = 0, max = 0 }
+  Perf.stats[label] = st
+  -- no pcall here: a job must be able to yield through these
+  tbl[key] = function(...) return record(st, clock(), fn(...)) end
+end
+
+-- Parts of one rebuild: Begin() at the start, Mark("name") after each part (work time only).
+local secT
+function Perf.Begin() if Perf.installed then secT = WP.WorkNow() end end
+function Perf.Mark(name)
+  if not (Perf.installed and secT) then return end
+  local t = WP.WorkNow()
+  local label = "    part: " .. name
+  local st = Perf.stats[label]
+  if not st then
+    st = { n = 0, total = 0, max = 0 }
+    Perf.stats[label] = st
+    Perf.sections[#Perf.sections + 1] = label
+  end
+  local ms = t - secT
+  st.n, st.total = st.n + 1, st.total + ms
+  if ms > st.max then st.max = ms end
+  secT = t
+end
+
+function Perf.Install()
+  if Perf.installed or not debugprofilestop then return end
+  Perf.installed = true
+  Perf.since = GetTime()
+  wrap(WP.QuestData, "Available", "  available-quest check")
+  wrap(WP.Value, "Evaluate", "  judge one quest")
+  wrap(WP.QuestData, "ReadLog", "  read quest log")
+  wrap(WP.Travel, "Route", "  travel directions")
+  wrap(WP.Travel, "UnlearnedNodes", "  unlearned flight paths")
+  wrap(WP.Travel, "RideSaved", "  flight path riding saved")
+  wrap(WP.Boats, "Best", "  boat routes")
+  wrap(WP.Value, "Path", "  quest path (objectives)")
+  wrap(WP.UI, "Update", "Panel redraw")
+  wrap(WP.Pins, "Update", "Map pins")
+  wrap(WP.UI, "UpdateArrow", "Arrow (25x a second)")
+end
+
+function Perf.Reset()
+  Perf.skipped = 0
+  for _, st in pairs(Perf.stats) do st.n, st.total, st.max = 0, 0, 0 end
+  wipe(Perf.jobs)
+  frameStat.n, frameStat.total, frameStat.max, frameStat.over, frameStat.skips = 0, 0, 0, 0, 0
+  Perf.since = GetTime()
+end
+
+function Perf.Print()
+  if not Perf.installed then WP.Print("performance meter isn't running (debugprofilestop missing).") return end
+  local secs = math.max(1, GetTime() - Perf.since)
+  WP.Print("performance over the last %d s (/wpath perf reset to restart):", secs)
+  if frameStat.n > 0 then
+    WP.Print("background work: longest frame %.2f ms (limit %d ms), %d frames over the limit, |cff%s%d skips|r (frames over 16.7 ms), %.1f ms/s overall",
+      frameStat.max, WP.BUDGET_MS, frameStat.over, frameStat.skips > 0 and "ff4040" or "40ff40", frameStat.skips, frameStat.total / secs)
+  else
+    WP.Print("background work: none ran")
+  end
+  for name, st in pairs(Perf.jobs) do
+    WP.Print("job %s: %d done, avg %.1f ms of work over %.0f frames, longest %.1f ms over %d frames%s",
+      name, st.n, st.work / st.n, st.frames / st.n, st.maxWork, st.maxFrames,
+      st.errors > 0 and ("|cffff4040, %d ERRORS (last: %s)|r"):format(st.errors, st.err) or "")
+  end
+  if Perf.skipped then WP.Print("timer rebuilds skipped because you hadn't moved: %d", Perf.skipped) end
+  local order = {}
+  for _, l in ipairs(Perf.sections) do order[#order + 1] = l end
+  for _, l in ipairs({ "  available-quest check", "  judge one quest", "  read quest log", "  quest path (objectives)",
+    "  travel directions", "  unlearned flight paths", "  flight path riding saved", "  boat routes",
+    "Panel redraw", "Map pins", "Arrow (25x a second)" }) do order[#order + 1] = l end
+  for _, label in ipairs(order) do
+    local st = Perf.stats[label]
+    if st and st.n > 0 then
+      WP.Print("%s: %d calls, avg %.2f ms, max %.1f ms, %.1f ms/s", label, st.n, st.total / st.n, st.max, st.total / secs)
+    end
+  end
+  if UpdateAddOnMemoryUsage and GetAddOnMemoryUsage then
+    pcall(UpdateAddOnMemoryUsage)
+    local ok, kb = pcall(GetAddOnMemoryUsage, ADDON)
+    if ok and type(kb) == "number" then WP.Print("WarriorPath memory: %.1f MB", kb / 1024) end
+  end
+  local P = C_AddOnProfiler
+  local M = Enum and Enum.AddOnProfilerMetric
+  if P and P.GetAddOnMetric and M then
+    local function m(metric) local ok, v = pcall(P.GetAddOnMetric, ADDON, metric) return ok and v or nil end
+    local avg, peak = M.RecentAverageTime and m(M.RecentAverageTime), M.PeakTime and m(M.PeakTime)
+    if avg or peak then
+      WP.Print("game profiler (all WarriorPath code): recent avg %s ms per frame, peak %s ms (peak is since login, not since reset)",
+        avg and ("%.2f"):format(avg) or "?", peak and ("%.1f"):format(peak) or "?")
+    end
+  end
+end
+
 WP.On("PLAYER_LOGIN", function()
   WP.FilterZonesForFaction()
   if #WP.Zones == 0 then
@@ -182,7 +392,21 @@ WP.On("PLAYER_LOGIN", function()
   if WP.Usable(mx) and mx > 0 then WarriorPathDB.xpMax[UnitLevel("player")] = mx end
   C_Timer.After(2, function() WP.RequestRefresh(0) end)
   WP.Print("v%s loaded. /wpath help for commands.", WP.version)
-  C_Timer.NewTicker(2.5, function() WP.RequestRefresh(0) end) -- distances change as you move
+  Perf.Install()
+  -- distances change as you move: the timer rebuilds only after you've moved MOVE_YARDS, or every 30 s
+  -- anyway. Quest, level, bag, group and map events still rebuild right away on their own.
+  local MOVE_YARDS, lastC, lastX, lastY, lastT = 20, nil, nil, nil, 0
+  C_Timer.NewTicker(2.5, function()
+    local _, _, _, c, x, y = WP.PlayerPos()
+    local now = GetTime()
+    local moved = not (c and lastC and c == lastC) or math.sqrt((x - lastX) ^ 2 + (y - lastY) ^ 2) >= MOVE_YARDS
+    if moved or now - lastT >= 30 then
+      lastC, lastX, lastY, lastT = c, x, y, now
+      WP.RequestRefresh(0)
+    else
+      Perf.skipped = (Perf.skipped or 0) + 1
+    end
+  end)
 end)
 
 ---------------------------------------------------------------------------
@@ -212,6 +436,7 @@ local HELP = {
   "/wpath rescan  - rebuild the available-quest list",
   "/wpath reset  - reset position",
   "/wpath status  - what data sources are active",
+  "/wpath perf  - how much time WarriorPath is taking (perf reset to restart the count)",
 }
 
 SLASH_WARRIORPATH1 = "/wpath"
@@ -277,6 +502,7 @@ SlashCmdList.WARRIORPATH = function(msg)
     WP.Print("version %s", WP.version)
     WP.QuestData.PrintStatus()
     WP.Print("pace: %s (%s)", WP.Pace.Mode() == "time" and "learned - ranking by your real times" or "learning - ranking by XP and distance", WP.Pace.Progress())
+  elseif cmd == "perf" then if arg == "reset" then Perf.Reset(); WP.Print("performance meter reset.") else Perf.Print() end
   elseif cmd == "debug" then WarriorPathDB.debug = not WarriorPathDB.debug; WP.Print("debug %s", WarriorPathDB.debug and "on" or "off")
   else for _, l in ipairs(HELP) do WP.Print(l) end end
 end

@@ -30,5 +30,14 @@ for row in L.eval('RESULTS').values():
     name, ok, info = row[1], row[2], row[3]
     check(name, ok)
     if not ok and info: print('   ', info)
+# 3) quest rules against a fake QuestieDB (too high, not offered, open in Questie)
+import subprocess
+r = subprocess.run([sys.executable, os.path.join(HERE, 'quest_rules.py')], capture_output=True, text=True)
+for line in r.stdout.splitlines():
+    if line.startswith('PASS ') or line.startswith('FAIL ') or line.startswith('    '):
+        print(line)
+        if line.startswith('FAIL '): fails.append(line[5:])
+if r.returncode != 0 and not any(l.startswith('FAIL ') for l in r.stdout.splitlines()):
+    print(r.stdout[-2000:], r.stderr[-2000:]); fails.append('quest_rules.py crashed')
 print('\n%d failures' % len(fails))
 sys.exit(1 if fails else 0)

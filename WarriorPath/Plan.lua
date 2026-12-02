@@ -56,11 +56,12 @@ build = function()
     if i and n and n > 0 then progress(("reading QuestieDB: %d%%"):format(math.floor(i / n * 100))) end
   end)
   QD.ScanToMax(function(pool)
-    local co = coroutine.create(function()
+    local work = (function()
       local lvl = UnitLevel("player")
       local cur = (UnitXP and UnitXP("player")) or 0
       if not WP.Usable(cur) then cur = 0 end
       local simDone = {}
+      local heldLog = {}
       local function done(id) return simDone[id] or QD.IsDone(id) end
       local segments = {}
       local simLvl, simXP = lvl, cur
@@ -104,7 +105,11 @@ build = function()
         local seg = { header = "Finish your current quests", from = levelF(), quests = {}, xp = 0 }
         local todo = {}
         for _, e in ipairs(QD.log or {}) do
-          if not WP.DungeonForArea(QD.QuestZoneArea(e.id)) and not e.lowXP then todo[#todo + 1] = e end
+          if not WP.DungeonForArea(QD.QuestZoneArea(e.id)) and not e.lowXP then
+            -- too high for you now (3+ levels): done later, once the simulation reaches its level
+            local need = (not e.complete) and QD.ReadyLevel(e.id, e) or nil
+            if need and need > simLvl then heldLog[#heldLog + 1] = { e = e, need = need } else todo[#todo + 1] = e end
+          end
         end
         while #todo > 0 do
           local bi, by, bu, bfin = 1, nil, nil, nil
@@ -136,7 +141,8 @@ build = function()
       end
       coroutine.yield()
 
-      -- 2) Judge the pool once (keep/skip at today's reference rate)
+      -- 2) Judge the pool once (keep/skip at today's reference rate) - after the step list's own rebuild
+      while N.Busy and N.Busy() do coroutine.yield() end
       local kept = {}
       for i, rec in ipairs(pool) do
         if i % 25 == 1 then progress(("judging quests: %d of %d"):format(i, #pool)) end
@@ -150,7 +156,7 @@ build = function()
             kept[#kept + 1] = rec
           end
         end
-        if i % 25 == 0 then coroutine.yield() end
+        WP.MaybeYield()
       end
 
       local zoneByMap = {}
@@ -163,10 +169,39 @@ build = function()
       while simLvl < 60 and guard < 60 do
         guard = guard + 1
         progress(("simulating: level %.1f"):format(levelF()))
+        -- quests from your log that were too high: do them once you've reached their level
+        do
+          local seg = { header = "Quests in your log you're now ready for", from = levelF(), quests = {}, xp = 0 }
+          for i = #heldLog, 1, -1 do
+            local h = heldLog[i]
+            if h.need <= simLvl and not simDone[h.e.id] then
+              table.remove(heldLog, i)
+              local e = h.e
+              local xp = V.XP(e.id, simLvl)
+              seg.quests[#seg.quests + 1] = e.title .. (xp and "" or " (XP unknown)")
+              seg.xp = seg.xp + (xp or 0)
+              if timed then
+                local y, u, fin = pos and V.Path(e.id, pos, e.objectives)
+                if y then
+                  local c, _, partial = V.Cost(y, u)
+                  addTime(seg, c)
+                  if partial then untimed.partial = untimed.partial + 1 end
+                  pos = fin or pos
+                else
+                  untimed.quests = untimed.quests + 1
+                end
+              end
+              simDone[e.id] = true
+              gain(xp)
+            end
+          end
+          seg.to = levelF()
+          if #seg.quests > 0 then segments[#segments + 1] = seg end
+        end
         local L = simLvl
         local byZone, dungeonQs = {}, {}
         for _, rec in ipairs(kept) do
-          if not simDone[rec.id] and rec.rlvl <= L and QD.PrereqsMet(rec, done) then
+          if not simDone[rec.id] and rec.rlvl <= L and (QD.ReadyLevel(rec.id) or 0) <= L and QD.PrereqsMet(rec, done) then
             if rec.dungeon then
               local d = rec.dungeon
               if not ranDungeon[d] and L >= d.min and L <= d.max then
@@ -291,22 +326,18 @@ build = function()
       P.segments = segments
       P.totalSec, P.untimed, P.endLevel, P.timed = totalSec, untimed, levelF(), timed
     end)
-    local ticker
-    ticker = C_Timer.NewTicker(0.02, function()
-      local ok, err = coroutine.resume(co)
-      if not ok or coroutine.status(co) == "dead" then
-        ticker:Cancel()
-        if not ok then
-          WP.Debug("plan error: %s", tostring(err))
-          P.segments = { { header = "Couldn't build the plan: " .. tostring(err) } }
-        end
-        P.state = "done"
-        P.progress = nil
-        P.builtAt = UnitLevel("player")
-        P.took = GetTime() - (P.startedAt or GetTime())
-        if WP.UI then WP.UI.Update() end
+    local function finish(err)
+      if err then
+        WP.Debug("plan error: %s", tostring(err))
+        P.segments = { { header = "Couldn't build the plan: " .. tostring(err) } }
       end
-    end)
+      P.state = "done"
+      P.progress = nil
+      P.builtAt = UnitLevel("player")
+      P.took = GetTime() - (P.startedAt or GetTime())
+      if WP.UI then WP.UI.Update() end
+    end
+    WP.StartJob("plan", work, function() finish() end, function(_, err) finish(err) end)
   end)
 end
 

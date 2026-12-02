@@ -109,6 +109,8 @@ do
     WP.sessionSkip = {}
     local ok, err = pcall(WP.Navigator.Refresh)
     if not ok then return nil, err end
+    -- the rebuild is a background job (a slice per frame): run it to the end before reading results
+    if not WP.FinishJobs() then return nil, "rebuild never finished" end
     return WP.Navigator.steps
   end
   local function firstKind(steps) local s = steps and steps[1] return s and (s.kind .. ":" .. tostring(s.title)) end
@@ -203,4 +205,71 @@ do
   T("other direction not assumed", TR.FlightSeconds(1, "Ratchet", "Gadgetzan") == nil)
   WP.WorldPos = savedWorld
   C_TaxiMap = nil
+end
+
+-- Background jobs: work is cut into slices of at most WP.BUDGET_MS per frame (no skips)
+do
+  local units, frames = 100, 0
+  local done = false
+  local longest, sliceStart = 0, nil
+  WP.StartJob("test job", function()
+    for _ = 1, units do
+      MOCK.now = MOCK.now + 0.0003 -- 0.3 ms of work per unit (GetTime is in seconds)
+      WP.MaybeYield()
+    end
+  end, function() done = true end)
+  -- run frame by frame and measure how much work each frame got
+  for _ = 1, 1000 do
+    if done then break end
+    local t0 = MOCK.now
+    WP.FinishJobs(1)
+    frames = frames + 1
+    local ms = (MOCK.now - t0) * 1000
+    if ms > longest then longest = ms end
+  end
+  T("job: finishes", done)
+  T("job: 30 ms of work is spread over many frames", frames >= 14, frames)
+  T("job: no frame gets more than the budget + one unit", longest <= WP.BUDGET_MS + 0.3 + 1e-6, longest)
+  local okOutside = pcall(WP.MaybeYield)
+  T("MaybeYield outside a job does nothing", okOutside)
+  local errSeen = false
+  WP.StartJob("failing job", function() error("boom") end, nil, function() errSeen = true end)
+  WP.FinishJobs()
+  T("job: an error ends only that job and is reported", errSeen)
+end
+
+-- Rebuild requests while one is running: exactly one more rebuild, and WhenReady waits for it
+do
+  local saved = WP.QuestData.Available
+  local calls = 0
+  WP.QuestData.Available = function() calls = calls + 1 return {} end
+  local seen
+  WP.Navigator.Refresh(); WP.Navigator.Refresh(); WP.Navigator.Refresh()
+  WP.Navigator.WhenReady(function() seen = calls end)
+  WP.FinishJobs()
+  T("3 requests during a rebuild = 2 rebuilds", calls == 2, calls)
+  T("WhenReady runs after the last rebuild", seen == 2, seen)
+  WP.QuestData.Available = saved
+end
+
+-- Map waypoint: this client returns position as a plain {x, y} table (no :GetXY) - must not error
+do
+  local savedMap = C_Map
+  local set
+  C_Map = setmetatable({
+    HasUserWaypoint = function() return true end,
+    GetUserWaypoint = function() return { uiMapID = 1436, position = { x = 0.5, y = 0.5 } } end,
+    SetUserWaypoint = function(p) set = p end,
+    CanSetUserWaypointOnMap = function() return true end,
+  }, { __index = savedMap })
+  local savedUMP = UiMapPoint
+  UiMapPoint = { CreateFromCoordinates = function(m, x, y) return { m, x, y } end }
+  local N = WP.Navigator
+  local savedT = N.target
+  N.target = { step = { key = "x" }, point = { map = 1436, x = 0.4, y = 0.4 } }
+  local ok, err = pcall(WP.Pins.Update)
+  T("pins/waypoint with a plain {x, y} position", ok, err)
+  N.target = savedT
+  C_Map = savedMap
+  UiMapPoint = savedUMP
 end

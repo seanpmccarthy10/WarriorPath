@@ -261,28 +261,19 @@ function QD.Rescan(verbose)
   local gray = trivialRange()
   local ids = safe(QDB.GetAllIds) or {}
   local found = {}
-  local co = coroutine.create(function()
+  WP.StartJob("QuestieDB scan", function()
     for i = 1, #ids do
+      WP.MaybeYield()
       local ok, rec = pcall(scanQuest, ids[i], lvl, gray)
       if ok and rec then found[#found + 1] = rec end
-      if i % 250 == 0 then coroutine.yield() end
     end
-  end)
-  local ticker
-  ticker = C_Timer.NewTicker(0.02, function()
-    local ok, err = coroutine.resume(co)
-    if not ok then
-      ticker:Cancel(); scanState = "done"
-      WP.Debug("scan error: %s", tostring(err))
-    elseif coroutine.status(co) == "dead" then
-      ticker:Cancel()
-      candidates = found
-      scanState, scanLevel = "done", lvl
-      wipe(cache.starters)
-      if verbose then WP.Print("found %d quests around level %d in QuestieDB.", #found, lvl) end
-      WP.RequestRefresh(0)
-    end
-  end)
+  end, function()
+    candidates = found
+    scanState, scanLevel = "done", lvl
+    wipe(cache.starters)
+    if verbose then WP.Print("found %d quests around level %d in QuestieDB.", #found, lvl) end
+    WP.RequestRefresh(0)
+  end, function() scanState = "done" end)
 end
 
 -- Wider scan for the projection: every quest you could still do up to level 60.
@@ -296,26 +287,21 @@ function QD.ScanToMax(onDone)
   local ids = safe(QDB.GetAllIds) or {}
   local found = {}
   planScan.i, planScan.n = 0, #ids
-  local co = coroutine.create(function()
+  local function finish()
+    planScan.state, planScan.recs, planScan.level = "done", found, lvl
+    for _, cb in ipairs(planScan.waiting) do cb(found) end
+  end
+  WP.StartJob("plan scan", function()
     for i = 1, #ids do
+      WP.MaybeYield()
       planScan.i = i
       local id = ids[i]
       if not completed[id] then
         local ok, rec = pcall(scanQuest, id, lvl, gray, 60)
         if ok and rec then found[#found + 1] = rec end
       end
-      if i % 250 == 0 then coroutine.yield() end
     end
-  end)
-  local ticker
-  ticker = C_Timer.NewTicker(0.02, function()
-    local ok = coroutine.resume(co)
-    if not ok or coroutine.status(co) == "dead" then
-      ticker:Cancel()
-      planScan.state, planScan.recs, planScan.level = "done", found, lvl
-      for _, cb in ipairs(planScan.waiting) do cb(found) end
-    end
-  end)
+  end, finish, finish)
 end
 
 function QD.PlanScanProgress() return planScan.i, planScan.n end
@@ -342,6 +328,21 @@ end
 
 function QD.QuestieAllows(id) return questieDoable(id) ~= false end
 
+-- Open Questie's own "Quest Details" window for a quest (the same window as clicking a quest in
+-- Questie's Journey search): giver, levels, prerequisites and Questie's "Doable:" verdict.
+-- Returns true if it opened, or false plus the reason.
+function QD.OpenInQuestie(id)
+  if not id then return false, "no quest id on this row" end
+  local L, Q = _G.QuestieLoader, _G.Questie
+  if not (L and L.ImportModule and Q) then return false, "Questie isn't loaded" end
+  if not Q.started then return false, "Questie is still loading - try again in a moment" end
+  local ok, mod = pcall(L.ImportModule, L, "QuestieSearchResults")
+  if not (ok and mod and mod.GetDetailFrame) then return false, "this Questie version has no quest details window" end
+  local ok2, err = pcall(mod.GetDetailFrame, mod, "quest", id)
+  if not ok2 then return false, "Questie error: " .. tostring(err) end
+  return true
+end
+
 ---------------------------------------------------------------------------
 -- Availability (dynamic: depends on what you've done and what you hold)
 ---------------------------------------------------------------------------
@@ -361,9 +362,76 @@ local function noneTaken(list)
   return true
 end
 
-local function isAvailable(rec, lvl)
+---------------------------------------------------------------------------
+-- What givers actually offer (measured, per character)
+-- When you talk to an NPC, the game lists every quest it offers you. A quest QuestieDB says this NPC
+-- starts, that we'd otherwise call available, but that isn't in the list, is marked "not offered at
+-- level X" and hidden until you level up or turn in one of its prerequisite quests. Seeing it offered
+-- again removes the mark. Quests in the game's low-level (trivial) range are never marked, because the
+-- game can hide those from the list.
+---------------------------------------------------------------------------
+local function notOfferedDB()
+  WarriorPathCharDB = WarriorPathCharDB or {}
+  WarriorPathCharDB.notOffered = WarriorPathCharDB.notOffered or {}
+  return WarriorPathCharDB.notOffered
+end
+function QD.NotOffered(id) return notOfferedDB()[id] end
+
+local isAvailable -- defined below
+local function learnOffers(offered)
+  local guid = UnitGUID("npc")
+  if not (guid and WP.Usable(guid)) then return end
+  local unitType, _, _, _, _, idStr = strsplit("-", guid)
+  if unitType ~= "Creature" then return end
+  local npcId = tonumber(idStr or "")
+  if not npcId then return end
+  local lvl, gray = UnitLevel("player"), trivialRange()
+  local db, changed = notOfferedDB(), false
+  for _, rec in ipairs(candidates) do
+    local starts = false
+    for _, n in ipairs(rec.npcs or {}) do if n == npcId then starts = true break end end
+    if starts then
+      if offered[rec.id] then
+        if db[rec.id] then db[rec.id] = nil; changed = true end
+      elseif not (db[rec.id] and db[rec.id].lvl >= lvl)
+          and not (rec.qlvl > 0 and rec.qlvl < lvl - gray) and isAvailable(rec, lvl, true) then
+        db[rec.id] = { lvl = lvl, npc = UnitName("npc") }
+        changed = true
+        WP.Print("%s doesn't offer %s to you at level %d - hidden until you level up.", UnitName("npc") or "This NPC", QD.QuestName(rec.id) or ("quest " .. rec.id), lvl)
+      end
+    end
+  end
+  if changed then WP.RequestRefresh(0.2) end
+end
+
+-- Runs before AutoQuest's handlers (QuestData.lua loads first), so the lists are read before anything is picked.
+WP.On("GOSSIP_SHOW", function()
+  if not (C_GossipInfo and C_GossipInfo.GetAvailableQuests) then return end
+  local offered = {}
+  for _, q in ipairs(C_GossipInfo.GetAvailableQuests() or {}) do
+    if not q.questID then return end -- can't tell which quests these are: learn nothing
+    offered[q.questID] = true
+  end
+  learnOffers(offered)
+end)
+WP.On("QUEST_GREETING", function()
+  if not (GetNumAvailableQuests and GetAvailableQuestInfo) then return end
+  local offered = {}
+  for i = 1, (GetNumAvailableQuests() or 0) do
+    local qid = select(5, GetAvailableQuestInfo(i))
+    if not qid then return end
+    offered[qid] = true
+  end
+  learnOffers(offered)
+end)
+
+function isAvailable(rec, lvl, ignoreOffers)
   local id = rec.id
   if rec.rlvl > lvl or inLog[id] or QD.IsDone(id) then return false end
+  if not ignoreOffers then
+    local no = notOfferedDB()[id]
+    if no and no.lvl >= lvl then return false end
+  end
   if WP.sessionSkip and WP.sessionSkip["q" .. id] then return false end
   local doable = questieDoable(id)
   if doable == false then return false end
@@ -390,6 +458,7 @@ function QD.Available()
   local lvl = UnitLevel("player")
   if lvl ~= scanLevel then QD.Rescan() end
   for _, rec in ipairs(candidates) do
+    WP.MaybeYield()
     if isAvailable(rec, lvl) then out[#out + 1] = rec end
   end
   return out
@@ -466,7 +535,7 @@ local function objectiveGroups(id)
   if obj then
     for _, c in ipairs(obj[1] or {}) do
       local pts = {}; local n = npcPoints(pts, c[1], 30)
-      g[#g + 1] = { name = c[2] or n, alt = n, points = pts, kind = "kill", count = c[3] or 1 }
+      g[#g + 1] = { name = c[2] or n, alt = n, points = pts, kind = "kill", count = c[3] or 1, npcs = { c[1] } }
     end
     for _, o in ipairs(obj[2] or {}) do
       local pts = {}; local n = objectPoints(pts, o[1], 30)
@@ -492,12 +561,12 @@ local function objectiveGroups(id)
         end
       end
       g[#g + 1] = { name = it[2] or itemName, alt = itemName, points = pts, count = it[3] or 1, generic = generic,
-        kind = (#drops == 0 and #odrops > 0) and "object" or "item" }
+        kind = (#drops == 0 and #odrops > 0) and "object" or "item", npcs = drops, fromObjects = #odrops > 0 }
     end
     for _, kc in ipairs(obj[5] or {}) do
       local pts = {}
       for i, npc in ipairs(kc[1] or {}) do if i <= 6 then npcPoints(pts, npc, 15) end end
-      g[#g + 1] = { name = kc[3] or (safe(NDB.name, kc[2])), points = pts, kind = "kill", count = kc[4] or 1 }
+      g[#g + 1] = { name = kc[3] or (safe(NDB.name, kc[2])), points = pts, kind = "kill", count = kc[4] or 1, npcs = kc[1] }
     end
   end
   local trig = QDB and safe(QDB.triggerEnd, id)
@@ -515,6 +584,79 @@ local function textMatches(live, name)
 end
 
 QD.ObjectiveGroups = objectiveGroups
+
+---------------------------------------------------------------------------
+-- Too high for you yet? (user rule: hold anything 3+ levels above you)
+--  * objectives on real (hostile) monsters - kill them or loot from them: the lowest-level monster that
+--    can do it (QuestieDB minLevel) must be less than 3 levels above you
+--  * everything else - objects, places, friendly "credit" NPCs like the Andorhal towers, items from
+--    objects: the quest's own level must be less than 3 above you (orange/red quests are held)
+--  * deliveries and talk-to quests (no objectives): never held
+-- Only objectives you haven't finished count. Returns the level you can do it at (nil = no limit) + why.
+---------------------------------------------------------------------------
+QD.TOO_HIGH = 3
+local npcLvl = {}
+local function hostileMinLevel(npcs)
+  local best, who
+  for _, npc in ipairs(npcs or {}) do
+    local c = npcLvl[npc]
+    if c == nil then
+      local friendly = safe(NDB.friendlyToFaction, npc)
+      local hostile = not (friendly and friendly:find("A", 1, true))
+      local lv = hostile and safe(NDB.minLevel, npc) or nil
+      c = (lv and lv > 0) and { lv, safe(NDB.name, npc) } or false
+      npcLvl[npc] = c
+    end
+    if c and (not best or c[1] < best) then best, who = c[1], c[2] end
+  end
+  return best, who
+end
+
+function QD.ReadyLevel(id, entry)
+  if not QDB then return nil end
+  local groups = objectiveGroups(id)
+  if #groups == 0 then return nil end
+  local qlvl = (entry and entry.level and entry.level > 0 and entry.level) or safe(QDB.questLevel, id)
+  local need, why
+  local function raise(lv, text)
+    if lv and (not need or lv > need) then need, why = lv, text end
+  end
+  for _, grp in ipairs(groups) do
+    local finished = false
+    if entry then
+      for _, lo in ipairs(entry.objectives or {}) do
+        if (textMatches(lo.text, grp.name) or textMatches(lo.text, grp.alt)) and lo.finished then finished = true end
+      end
+    end
+    if not finished and not grp.generic then
+      local mob, who = nil, nil
+      if grp.kind == "kill" or grp.kind == "item" then mob, who = hostileMinLevel(grp.npcs) end
+      if mob and not grp.fromObjects then
+        raise(mob - (QD.TOO_HIGH - 1), ("%s is level %d"):format(who or grp.name or "the monster", mob))
+      elseif qlvl and qlvl > 0 then
+        raise(qlvl - (QD.TOO_HIGH - 1), ("level %d quest"):format(qlvl))
+      end
+    end
+  end
+  return need, why
+end
+
+-- The quest's level (your log's value first, else QuestieDB) - for the game's difficulty colour
+function QD.QuestLevel(id)
+  local e = inLog[id]
+  if e and e.level and e.level > 0 then return e.level end
+  local l = QDB and safe(QDB.questLevel, id)
+  if l and l > 0 then return l end
+end
+
+-- true + text when the quest is held for now at your level
+function QD.TooHigh(id, entry, lvl)
+  local need, why = QD.ReadyLevel(id, entry)
+  if need and need > (lvl or UnitLevel("player")) then
+    return true, ("too high: %s - ready at level %d"):format(why, need), need
+  end
+  return false
+end
 
 -- Raw field read (nil-safe) for the value model
 function QD.Field(id, field)
@@ -613,6 +755,14 @@ WP.On("QUEST_TURNED_IN", function(_, questID, xpReward)
     xp = (WP.Usable(xpReward) and xpReward) or 0 }
   while #h > 600 do table.remove(h, 1) end
   completed[questID] = true
+  -- quests marked "not offered" that needed this one first may be offered now
+  local db = notOfferedDB()
+  for id in pairs(db) do
+    local g, s1 = safe(QDB and QDB.preQuestGroup, id), safe(QDB and QDB.preQuestSingle, id)
+    for _, list in ipairs({ g or {}, s1 or {} }) do
+      for _, q in ipairs(list) do if q == questID then db[id] = nil end end
+    end
+  end
   remember(questID, "finisher", UnitName("npc"), 1)
   cache.finishers[questID] = nil
   WP.RequestRefresh(0.2)
@@ -630,6 +780,7 @@ WP.On("QUEST_LOG_UPDATE", function()
 end)
 WP.On("PLAYER_LEVEL_UP", function(_, newLevel)
   trivialCache = nil
+  wipe(notOfferedDB()) -- a new level can unlock them: check again next time you talk to the giver
   local h = WarriorPathCharDB.history
   h[#h + 1] = { t = time(), lvl = newLevel, levelUp = true }
   C_Timer.After(1, function()

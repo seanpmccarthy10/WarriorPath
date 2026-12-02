@@ -74,7 +74,11 @@ local function currentUserWaypoint()
   if not (C_Map and C_Map.HasUserWaypoint and C_Map.HasUserWaypoint()) then return nil end
   local wp = C_Map.GetUserWaypoint()
   if not (wp and wp.position) then return nil end
-  local x, y = wp.position:GetXY()
+  -- this client returns a plain {x, y} table here (no :GetXY method)
+  local pos = wp.position
+  local x, y
+  if pos.GetXY then x, y = pos:GetXY() else x, y = pos.x, pos.y end
+  if not (x and y) then return nil end
   return { wp.uiMapID, x, y }
 end
 

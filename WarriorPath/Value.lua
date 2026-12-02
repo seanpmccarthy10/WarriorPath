@@ -44,7 +44,8 @@ local function nearestTo(from, points)
   if not points or #points == 0 then return nil end
   if not from then return points[1], 0 end
   local best, bestY
-  for _, p in ipairs(points) do
+  for i, p in ipairs(points) do
+    if i % 32 == 0 then WP.MaybeYield() end
     local y = V.Yards(from, p)
     if y and (not bestY or y < bestY) then best, bestY = p, y end
   end
@@ -206,6 +207,7 @@ function V.Evaluate(id)
   local key = lvl .. (IsInGroup() and "g" or "s") .. V.Mode()
   if key ~= cacheKey then wipe(cache); cacheKey = key end
   if cache[id] then return cache[id] end
+  WP.MaybeYield()
 
   local start = starterPointsFor(id)[1]
   local yards, units, fin = V.Path(id, start, nil)

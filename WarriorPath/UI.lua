@@ -65,12 +65,16 @@ local function getRow(i)
   b.right:SetPoint("RIGHT", -2, 0)
   -- Plain clicks don't change anything (hover reads a step). Ctrl+click = the row's action, Alt+click = skip/keep.
   -- Rows marked free (e.g. "calculate the plan") work with a plain click.
+  -- Quest rows: a plain left-click only opens Questie's Quest Details window (read-only, changes nothing).
   b:SetScript("OnClick", function(self, button)
     local it = self.item
     if not it then return end
     if it.free and it.onClick then it.onClick(button) return end
-    if IsControlKeyDown and IsControlKeyDown() and it.onClick then it.onClick(button)
-    elseif IsAltKeyDown and IsAltKeyDown() and it.onAlt then it.onAlt(button) end
+    local ctrl = IsControlKeyDown and IsControlKeyDown()
+    local alt = IsAltKeyDown and IsAltKeyDown()
+    if ctrl and it.onClick then it.onClick(button)
+    elseif alt and it.onAlt then it.onAlt(button)
+    elseif not ctrl and not alt and button == "LeftButton" and it.onPlain then it.onPlain(button) end
   end)
   b:SetScript("OnEnter", function(self)
     if not (self.item and self.item.tooltip) then return end
@@ -285,9 +289,21 @@ local function stepTooltip(s)
     if s.zone and s.zone.note then tt:AddLine(s.zone.note, 0.8, 0.8, 1, true) end
     if s.noLocation then tt:AddLine("No known location yet - it will be learned as you progress.", 1, 0.5, 0.5, true) end
     tt:AddLine(" ")
+    if s.questID then tt:AddLine("Click: open in Questie (Quest Details, incl. \"Doable\")", 0.6, 0.6, 0.6) end
     tt:AddLine("Ctrl+click: lock the arrow on this step (Ctrl+click again to release)", 0.6, 0.6, 0.6)
     tt:AddLine("Alt+click: skip it (restore from the Skipped tab)", 0.6, 0.6, 0.6)
   end
+end
+
+-- Title in the game's own quest difficulty colour (gray/green/yellow/orange/red, as in your quest log)
+local function diffTitle(s)
+  local t = s.title or ""
+  if not (s.questID and GetQuestDifficultyColor) then return t end
+  local lv = WP.QuestData.QuestLevel(s.questID)
+  if not lv then return t end
+  local ok, c = pcall(GetQuestDifficultyColor, lv)
+  if not (ok and type(c) == "table" and c.r) then return t end
+  return ("|cff%02x%02x%02x%s|r"):format(math.floor(c.r * 255), math.floor(c.g * 255), math.floor(c.b * 255), t)
 end
 
 local function buildNext()
@@ -302,9 +318,14 @@ local function buildNext()
       (s.noLocation and "no location" or (s.score and V.CostText(s.cost, s.unit) or (s.pinned and "" or "unranked")))
     list[#list + 1] = {
       text = (s.pinned and "|cffc79c6e>|r " or "") .. (s.sweepIndex and ("|cff69ccf0hub %d/%d|r "):format(s.sweepStop, s.sweepStops) or "")
-        .. N.KIND[s.kind].tag .. " " .. (s.title or "") .. (s.dropped and " |cffff8040(drop?)|r" or (s.low and " |cff888888(low)|r" or "")),
+        .. N.KIND[s.kind].tag .. " " .. diffTitle(s) .. (s.tooHigh and " |cffff4040(too high)|r" or "")
+        .. (s.dropped and " |cffff8040(drop?)|r" or (s.low and " |cff888888(low)|r" or "")),
       right = right, hl = (s.key == tkey) or (N.locked == s.key),
       onClick = function() N.Lock(s.key) end, onAlt = function() N.Skip(s) end,
+      onPlain = s.questID and function()
+        local ok, why = WP.QuestData.OpenInQuestie(s.questID)
+        if not ok then WP.Print("Can't open this quest in Questie: " .. why) end
+      end or nil,
       tooltip = stepTooltip(s),
     }
   end
@@ -575,7 +596,7 @@ function UI.Update()
   local N, V = WP.Navigator, WP.Value
   local t = N.target and N.target.step
   if t then
-    title:SetText(N.KIND[t.kind].tag .. "  " .. (t.title or "") .. (N.locked == t.key and " |cff888888(locked)|r" or ""))
+    title:SetText(N.KIND[t.kind].tag .. "  " .. diffTitle(t) .. (N.locked == t.key and " |cff888888(locked)|r" or ""))
     local s = t.sub or ""
     if t.stopSummary then s = ("hub stop %d/%d - %s"):format(t.sweepStop, t.sweepStops, t.stopSummary) end
     if N.route and N.route.lines then s = table.concat(N.route.lines, "  ") end
