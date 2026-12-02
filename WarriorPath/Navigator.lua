@@ -1021,9 +1021,43 @@ function N.Lock(key)
   N.Refresh()
 end
 
+-- A skipped PICK UP is saved on this character until your next level, because a quest its giver
+-- doesn't offer usually stays that way until a level unlocks it. Other skips last the session.
+local function savedSkips()
+  WarriorPathCharDB = WarriorPathCharDB or {}
+  WarriorPathCharDB.skipPickup = WarriorPathCharDB.skipPickup or {}
+  return WarriorPathCharDB.skipPickup
+end
+function N.SkipSavedUntil(key)
+  local e = savedSkips()[key]
+  return e and (e.lvl or 0) + 1
+end
+function N.LoadSkips()
+  local db, lvl = savedSkips(), UnitLevel("player")
+  for key, e in pairs(db) do
+    if e.lvl == lvl then WP.sessionSkip[key] = e.title or key else db[key] = nil end
+  end
+end
+function N.ClearSavedSkips()
+  local db, n = savedSkips(), 0
+  for key in pairs(db) do db[key] = nil; WP.sessionSkip[key] = nil; n = n + 1 end
+  return n
+end
+WP.On("PLAYER_LOGIN", function() N.LoadSkips() end)
+WP.On("PLAYER_LEVEL_UP", function(_, newLevel)
+  local n = N.ClearSavedSkips()
+  if n > 0 then
+    WP.Print("level %s: %d skipped pickup%s back in the list.", tostring(newLevel), n, n == 1 and " is" or "s are")
+    WP.RequestRefresh(0.5)
+  end
+end)
+
 function N.Skip(step)
   if not step then return end
   WP.sessionSkip[step.key] = step.title or step.key
+  if step.kind == "PICKUP" then
+    savedSkips()[step.key] = { lvl = UnitLevel("player"), title = step.title or step.key }
+  end
   if N.locked == step.key then N.locked = nil end
   N.Refresh()
 end
@@ -1032,11 +1066,17 @@ function N.SkipCurrent()
   local t = N.target and N.target.step
   if not t then WP.Print("nothing to skip.") return end
   N.Skip(t)
-  WP.Print("skipping '%s' this session. Restore it from the Skipped tab or /wpath unskip.", t.title)
+  local untilLvl = N.SkipSavedUntil(t.key)
+  if untilLvl then
+    WP.Print("skipping '%s' until level %d. Restore it from the Skipped tab or /wpath unskip.", t.title, untilLvl)
+  else
+    WP.Print("skipping '%s' this session. Restore it from the Skipped tab or /wpath unskip.", t.title)
+  end
 end
 
 function N.Unskip(key)
   WP.sessionSkip[key] = nil
+  savedSkips()[key] = nil
   N.Refresh()
 end
 

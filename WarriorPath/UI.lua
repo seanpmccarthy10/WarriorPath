@@ -566,7 +566,9 @@ local function buildSkipped()
   list[#list + 1] = { text = "|cffffd100You skipped|r  |cff888888(Ctrl+click to restore)|r" }
   for key, titleText in pairs(WP.sessionSkip) do
     any = true
-    list[#list + 1] = { text = "   " .. (type(titleText) == "string" and titleText or key), right = "restore",
+    local untilLvl = N.SkipSavedUntil(key)
+    list[#list + 1] = { text = "   " .. (type(titleText) == "string" and titleText or key)
+        .. (untilLvl and ("  |cff888888until level " .. untilLvl .. "|r") or ""), right = "restore",
       onClick = function() N.Unskip(key) end }
   end
   if not any then list[#list + 1] = { text = "   |cff888888none|r" } end

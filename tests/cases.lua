@@ -445,3 +445,35 @@ do
   Party.Group = savedGroup
   Party.members = {}
 end
+
+-- A skipped PICK UP is saved on the character until the next level; other skips last the session
+do
+  local N = WP.Navigator
+  local savedRefresh = N.Refresh
+  N.Refresh = function() end
+  WarriorPathCharDB.skipPickup = nil
+  WP.sessionSkip = {}
+  MOCK.level = 11
+  N.Skip({ key = "q9001", kind = "PICKUP", questID = 9001, title = "An Apple Treat" })
+  N.Skip({ key = "t9002", kind = "TURNIN", questID = 9002, title = "Some Turn-in" })
+  WP.sessionSkip = {} -- /reload: the session list is gone
+  FIRE("PLAYER_LOGIN")
+  T("skip: a skipped pickup survives a reload", WP.sessionSkip.q9001 == "An Apple Treat")
+  T("skip: other skips don't survive a reload", WP.sessionSkip.t9002 == nil)
+  T("skip: pickup skip is held until the next level", N.SkipSavedUntil("q9001") == 12, N.SkipSavedUntil("q9001"))
+  MOCK.level = 12
+  FIRE("PLAYER_LEVEL_UP", 12)
+  T("skip: level-up brings the pickup back", WP.sessionSkip.q9001 == nil and N.SkipSavedUntil("q9001") == nil)
+  WP.sessionSkip = {}
+  FIRE("PLAYER_LOGIN")
+  T("skip: and it stays back after a reload", WP.sessionSkip.q9001 == nil)
+  MOCK.level = 11
+  N.Skip({ key = "q9003", kind = "PICKUP", questID = 9003, title = "Another" })
+  N.Unskip("q9003")
+  WP.sessionSkip = {}
+  FIRE("PLAYER_LOGIN")
+  T("skip: restoring a skipped pickup forgets it", WP.sessionSkip.q9003 == nil)
+  N.Refresh = savedRefresh
+  WP.sessionSkip = {}
+  WarriorPathCharDB.skipPickup = nil
+end

@@ -2,7 +2,7 @@
 local ADDON, WP = ...
 _G.WarriorPath = WP
 
-WP.version = "2.4.5"
+WP.version = "2.4.6"
 WP.MEDIA = "Interface\\AddOns\\" .. ADDON .. "\\"
 
 local DEFAULTS = {
@@ -452,7 +452,7 @@ SlashCmdList.WARRIORPATH = function(msg)
   elseif cmd == "unlock" then WP.SetOpt("locked", false); WP.Print("unlocked - drag the arrow to move it.")
   elseif cmd == "list" then WP.SetOpt("showList", not WP.Opt("showList")); WP.UI.ApplyVisibility()
   elseif cmd == "next" or cmd == "skip" then WP.Navigator.SkipCurrent()
-  elseif cmd == "unskip" then wipe(WP.sessionSkip); WP.Print("cleared skipped targets."); WP.RequestRefresh(0)
+  elseif cmd == "unskip" then wipe(WP.sessionSkip); WP.Navigator.ClearSavedSkips(); WP.Print("cleared skipped targets."); WP.RequestRefresh(0)
   elseif cmd == "steps" or cmd == "all" then WP.Navigator.PrintAll()
   elseif cmd == "rows" then
     local n = tonumber(arg)
