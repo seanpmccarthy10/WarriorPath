@@ -1,4 +1,4 @@
-WarriorPath 2.4.0 - free 1-60 leveling guide for WoW Forever, any class (Alliance zones so far)
+WarriorPath 2.4.1 - free 1-60 leveling guide for WoW Forever, any class (Alliance zones so far)
 
 ZONE POOL + CLASSES (2.2)
 - Zones live in Zones\<Faction>\, one file per zone (Zones\Zones.lua explains the fields).
@@ -78,6 +78,8 @@ WHAT IT DOES
   Pickups whose cost can't be measured ("unranked") are never slipped in on the way or in a hub sweep.
   When you talk to a quest giver, any quest QuestieDB says it starts that it doesn't actually offer you
   is hidden until you level up (a chat line tells you when that happens).
+  The opposite too: a quest a giver actually offers you (quest window or NPC list) is trusted from then on,
+  even if QuestieDB's race data or Questie's "not available" check says otherwise.
   Ctrl+click a step to lock the arrow on it
   (Ctrl+click again to release). Alt+click to skip it this session.
   Hover a step for details (dungeon prep quests, warrior chain, how to get there).

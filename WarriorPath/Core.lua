@@ -2,7 +2,7 @@
 local ADDON, WP = ...
 _G.WarriorPath = WP
 
-WP.version = "2.4.0"
+WP.version = "2.4.1"
 WP.MEDIA = "Interface\\AddOns\\" .. ADDON .. "\\"
 
 local DEFAULTS = {

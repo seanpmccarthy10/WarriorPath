@@ -140,5 +140,33 @@ c2 = dict(L.eval('function() local o = QD.WhyNot(); local t = {} for _, r in ipa
 check('why: a quest skipped this session is counted as skipped', c2.get('skipped this session', 0) == 1, c2)
 L.execute('WP.sessionSkip = {}')
 
+# Offered by the giver beats the race data and Questie's verdict
+L.execute(r'''
+level = 50
+Q[600] = { name = "Orc-only by the data", requiredLevel = 48, questLevel = 52, requiredRaces = 2, startedBy = { { 10838 } } }
+Q[601] = { name = "Questie says no", requiredLevel = 48, questLevel = 52, startedBy = { { 10838 } } }
+Questie = { started = true, db = {} }
+local qdbmod = { IsDoable = function(id) return id ~= 601 end }
+local searchmod = { GetDetailFrame = function(_, kind, id) opened = kind .. ":" .. id end }
+QuestieLoader = { ImportModule = function(_, n)
+  if n == "QuestieDB" then return qdbmod end
+  if n == "QuestieSearchResults" then return searchmod end
+end }
+WarriorPathCharDB.notOffered = {}
+QD.Rescan()
+''')
+def avail(): return set(L.eval('AVAIL()').split(','))
+def explain(i):
+    r = L.eval('function(id) return QD.Explain(id) end')(i)
+    return r[0] if isinstance(r, tuple) else r
+check('race data excludes you: not available', '600' not in avail() and explain(600) == 'race', explain(600))
+check('Questie says no: not available', '601' not in avail() and explain(601) == 'questie', explain(601))
+L.execute('GetQuestID = function() return 600 end; for _, f in ipairs(handlers.QUEST_DETAIL) do f() end')
+L.execute('GetQuestID = function() return 601 end; for _, f in ipairs(handlers.QUEST_DETAIL) do f() end')
+check('offered in the quest window -> available despite the race data', '600' in avail() and explain(600) == 'ok', explain(600))
+check('offered -> available despite Questie', '601' in avail() and explain(601) == 'ok', explain(601))
+check('remembered for this character', L.eval('WarriorPathCharDB.offered[600] == true and WarriorPathCharDB.offered[601] == true'))
+L.execute('C_GossipInfo = nil')
+
 print('\n%d failures' % len(fails))
 sys.exit(1 if fails else 0)

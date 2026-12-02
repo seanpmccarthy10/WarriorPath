@@ -52,6 +52,15 @@ local function questieDoable(id)
   return nil
 end
 
+-- Quests a giver has actually offered you (per character). The game showing you the quest is the final
+-- word: such a quest skips the race/class data and Questie's "not available" verdict, which can be wrong
+-- for a character (seen: a Gnome told "Faction requirement" for a quest Hamish Bergwort offered).
+local function offeredDB()
+  WarriorPathCharDB = WarriorPathCharDB or {}
+  WarriorPathCharDB.offered = WarriorPathCharDB.offered or {}
+  return WarriorPathCharDB.offered
+end
+
 -- Not worth an arrow while leveling even when available (reputation cloth turn-ins).
 local function isJunkQuest(name)
   return name and name:find("^A Donation of ") ~= nil
@@ -231,13 +240,14 @@ local function scanQuest(id, lvl, gray, maxReq)
   local qlvl = safe(QDB.questLevel, id) or rlvl
   if qlvl > 0 and qlvl < lvl - gray then return end -- gray at this level: little XP
   if qlvl <= 0 and rlvl < lvl - gray then return end
+  local offered = offeredDB()[id]
   local races = safe(QDB.requiredRaces, id) or 0
-  if races ~= 0 and band(races, raceMask) == 0 then return end
+  if not offered and races ~= 0 and band(races, raceMask) == 0 then return end
   local cls = safe(QDB.requiredClasses, id) or 0
-  if cls ~= 0 and band(cls, classMask) == 0 then return end
+  if not offered and cls ~= 0 and band(cls, classMask) == 0 then return end
   -- profession / reputation / spell / item gates: only offered when Questie can confirm you qualify
-  local gated = has(safe(QDB.requiredSkill, id)) or has(safe(QDB.requiredMinRep, id)) or has(safe(QDB.requiredMaxRep, id))
-     or has(safe(QDB.requiredSpell, id)) or has(safe(QDB.requiredSourceItems, id))
+  local gated = not offered and (has(safe(QDB.requiredSkill, id)) or has(safe(QDB.requiredMinRep, id)) or has(safe(QDB.requiredMaxRep, id))
+     or has(safe(QDB.requiredSpell, id)) or has(safe(QDB.requiredSourceItems, id)))
   if isJunkQuest(safe(QDB.name, id)) then return end
   local sflags = safe(QDB.specialFlags, id) or 0
   if band(sflags, 1) ~= 0 then return end -- repeatable
@@ -378,7 +388,31 @@ end
 function QD.NotOffered(id) return notOfferedDB()[id] end
 
 local isAvailable -- defined below
+
+-- remember quests the game showed you as offered; add any the level-window scan left out
+function QD.RememberOffered(ids)
+  local db, added = offeredDB(), false
+  local lvl, gray = UnitLevel("player"), trivialRange()
+  for id in pairs(ids) do
+    if not db[id] then
+      db[id] = true
+      added = true
+      if QDB then
+        local known = false
+        for _, rec in ipairs(candidates) do if rec.id == id then known = true; rec.gated = false break end end
+        if not known then
+          local ok, rec = pcall(scanQuest, id, lvl, gray)
+          if ok and rec then candidates[#candidates + 1] = rec end
+        end
+      end
+    end
+  end
+  if added then WP.RequestRefresh(0.2) end
+end
+function QD.WasOffered(id) return offeredDB()[id] == true end
+
 local function learnOffers(offered)
+  QD.RememberOffered(offered)
   local guid = UnitGUID("npc")
   if not (guid and WP.Usable(guid)) then return end
   local unitType, _, _, _, _, idStr = strsplit("-", guid)
@@ -403,6 +437,13 @@ local function learnOffers(offered)
   end
   if changed then WP.RequestRefresh(0.2) end
 end
+
+-- The quest window itself: the quest it shows is offered to you (from an NPC, an object, an item or a party
+-- member sharing it). Runs before AutoQuest's accept (QuestData.lua loads first).
+WP.On("QUEST_DETAIL", function()
+  local id = GetQuestID and GetQuestID()
+  if id and WP.Usable(id) and id > 0 then QD.RememberOffered({ [id] = true }) end
+end)
 
 -- Runs before AutoQuest's handlers (QuestData.lua loads first), so the lists are read before anything is picked.
 WP.On("GOSSIP_SHOW", function()
@@ -433,7 +474,7 @@ function isAvailable(rec, lvl, ignoreOffers)
     if no and no.lvl >= lvl then return false end
   end
   if WP.sessionSkip and WP.sessionSkip["q" .. id] then return false end
-  local doable = questieDoable(id)
+  local doable = offeredDB()[id] and true or questieDoable(id) -- a giver offered it to you: that's the answer
   if doable == false then return false end
   if doable == nil and rec.gated then return false end -- can't verify without Questie
   if rec.pre == nil then
@@ -461,10 +502,11 @@ function QD.Explain(id)
   local lvl = UnitLevel("player")
   if inLog[id] then return "log" end
   if QD.IsDone(id) then return "done" end
+  local offered = offeredDB()[id]
   local races = safe(QDB.requiredRaces, id) or 0
-  if races ~= 0 and band(races, raceMask) == 0 then return "race" end
+  if not offered and races ~= 0 and band(races, raceMask) == 0 then return "race" end
   local cls = safe(QDB.requiredClasses, id) or 0
-  if cls ~= 0 and band(cls, classMask) == 0 then return "class" end
+  if not offered and cls ~= 0 and band(cls, classMask) == 0 then return "class" end
   local rlvl = safe(QDB.requiredLevel, id) or 0
   if rlvl > lvl then return "level", rlvl end
   local no = notOfferedDB()[id]
@@ -479,7 +521,7 @@ function QD.Explain(id)
   end
   if #missing > 0 then return "prereq", missing end
   if not noneTaken(safe(QDB.exclusiveTo, id)) then return "exclusive" end
-  if questieDoable(id) == false then return "questie" end
+  if not offered and questieDoable(id) == false then return "questie" end
   return "ok"
 end
 
@@ -516,7 +558,7 @@ function QD.WhyNot()
     elseif no and no.lvl >= lvl then note("not offered by its giver when you talked to them", rec)
     elseif WP.sessionSkip and WP.sessionSkip["q" .. id] then note("skipped this session", rec)
     else
-      doable = questieDoable(id)
+      doable = offeredDB()[id] and true or questieDoable(id)
       if doable == false then note("Questie says not available to you now", rec)
       elseif doable == nil and rec.gated then note("can't check without Questie", rec)
       elseif not isAvailable(rec, lvl) then note("prerequisite / exclusive / level cap", rec)
