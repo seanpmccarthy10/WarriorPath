@@ -542,3 +542,95 @@ do
   WP.sessionSkip = {}
   WarriorPathCharDB.skipPickup = nil
 end
+
+-- Stats: the idle clock, XP/hour from play near your level, /played as the starting figure
+do
+  local S = WP.Stats
+  local sXP, sAFK, sRTP = UnitXP, UnitIsAFK, RequestTimePlayed
+  MOCK.xp = 0
+  UnitXP = function() return MOCK.xp end
+  WarriorPathCharDB.rateLog, WarriorPathCharDB.totals, WarriorPathCharDB.levelTime = nil, nil, {}
+  S.played = nil
+  MOCK.level, MOCK.now = 50, 1000
+  FIRE("PLAYER_LOGIN")
+  -- a 60 s pause after acting counts as play once you act again; until then it's held
+  S.Active(1000)
+  MOCK.now = 1060; S.Tick(1060)
+  T("clock: a pause under 2 min shows as play", math.abs(S.Get().active - 60) < 0.01, S.Get().active)
+  S.Active(1060)
+  -- 5 minutes idle: none of it counts, back-dated to your last action
+  MOCK.now = 1360; S.Tick(1360)
+  T("clock: idle over 2 min stops the clock", math.abs(S.Get().active - 60) < 0.01 and S.Get().idle, S.Get().active)
+  S.Active(1360)
+  MOCK.now = 1400; S.Active(1400)
+  T("clock: back to play, the idle gap stays out", math.abs(S.Get().active - 100) < 0.01, S.Get().active)
+  -- the game's AFK flag stops it straight away
+  UnitIsAFK = function() return true end
+  MOCK.now = 1430; S.Tick(1430)
+  UnitIsAFK = sAFK
+  MOCK.now = 1460; S.Active(1460)
+  T("clock: AFK flag stops it at your last action", math.abs(S.Get().active - 100) < 0.01, S.Get().active)
+  -- XP lands in the current chunk at your level
+  MOCK.xp = 500; FIRE("PLAYER_XP_UPDATE")
+  local log = WarriorPathCharDB.rateLog
+  T("rate: XP gained is recorded at your level", log[#log].lvl == 50 and log[#log].xp == 500, log[#log].xp)
+
+  -- XP/hour from play within 2 levels, newest first, up to 5 hours
+  WarriorPathCharDB.rateLog = {
+    { sid = 1, lvl = 47, secs = 3600, xp = 999999 },   -- too far below: ignored
+    { sid = 2, lvl = 48, secs = 1800, xp = 20000 },
+    { sid = 3, lvl = 50, secs = 3600, xp = 40000 },
+    { sid = 3, lvl = 52, secs = 900,  xp = 15000 },
+    { sid = 4, lvl = 53, secs = 3600, xp = 999999 },   -- too far above: ignored
+  }
+  local r, b = S.Rate(50)
+  T("rate: only play within 2 levels counts", r and math.abs(r - 75000 / 6300 * 3600) < 0.01, r)
+  T("rate: basis says how much play, which levels, how many sessions", b.secs == 6300 and b.lo == 48 and b.hi == 52 and b.sessions == 2,
+    b.secs .. " " .. tostring(b.lo) .. "-" .. tostring(b.hi) .. " " .. b.sessions)
+  WarriorPathCharDB.rateLog = {}
+  for i = 1, 30 do WarriorPathCharDB.rateLog[i] = { sid = i, lvl = 50, secs = 900, xp = (i <= 10) and 1000 or 9000 } end
+  r, b = S.Rate(50)
+  T("rate: newest play first, stops at 5 hours", b.secs == 18000 and math.abs(r - 9000 / 900 * 3600) < 0.01, b.secs .. " " .. tostring(r))
+  WarriorPathCharDB.rateLog = { { sid = 1, lvl = 50, secs = 240, xp = 4000 } }
+  T("rate: under 5 minutes of play near your level -> none yet", S.Rate(50) == nil)
+
+  -- /played at this level fills in until then, labelled as including idle time
+  MOCK.now = 5000; MOCK.xp = 3000
+  FIRE("TIME_PLAYED_MSG", 99999, 1800)
+  local st = S.Get()
+  T("played: rate from XP into this level / time played at it", st.rate and math.abs(st.rate - 3000 / 1800 * 3600) < 0.01 and st.rateFrom == "played", st.rate)
+  T("played: says it includes idle time", S.BasisText(st):find("idle", 1, true) ~= nil, S.BasisText(st))
+  T("played: time to next level uses it", st.etaNext and math.abs(st.etaNext - (6500 - 3000) / st.rate * 3600) < 0.01)
+  WarriorPathCharDB.rateLog = { { sid = 1, lvl = 50, secs = 600, xp = 10000 } }
+  st = S.Get()
+  T("played: replaced once there's enough real play", st.rateFrom == "play" and math.abs(st.rate - 60000) < 0.01, st.rateFrom)
+  S.played = nil
+  FIRE("PLAYER_LEVEL_UP", 51)
+
+  -- asking for /played quietly: the chat frames get the message back afterwards
+  local cf = { reg = true }
+  cf.IsEventRegistered = function(self) return self.reg end
+  cf.UnregisterEvent = function(self) self.reg = false end
+  cf.RegisterEvent = function(self) self.reg = true end
+  ChatFrame1 = cf
+  local wasOff
+  RequestTimePlayed = function() wasOff = (cf.reg == false); FIRE("TIME_PLAYED_MSG", 99999, 600) end
+  S.played = nil
+  S.RequestPlayed()
+  T("played: chat frame is quiet while we ask, then gets it back", wasOff and cf.reg == true and S.played ~= nil)
+
+  -- the Stats tab builds and leads with the to-60 block and where the rate comes from
+  WarriorPathCharDB.rateLog = { { sid = 1, lvl = 50, secs = 3600, xp = 36000 } }
+  MOCK.level = 50
+  local okB, rows = pcall(WP.UI.BuildStats)
+  local text = {}
+  for _, r in ipairs(okB and rows or {}) do text[#text + 1] = (r.text or "") .. " = " .. tostring(r.right) end
+  text = table.concat(text, "\n")
+  T("stats tab builds", okB, not okB and tostring(rows) or nil)
+  T("stats tab: XP/hour with its basis", text:find("Your XP per hour = 36.0k", 1, true) ~= nil and text:find("from 1h 00m of play at level 50, 1 session", 1, true) ~= nil, text)
+  T("stats tab: time to 60 shown", text:find("Level 60 in = ", 1, true) ~= nil and not text:find("Level 60 in = -", 1, true), text)
+  ChatFrame1, RequestTimePlayed, UnitXP = nil, sRTP, sXP
+  S.played = nil
+  WarriorPathCharDB.rateLog, WarriorPathCharDB.totals = nil, nil
+  MOCK.level = 9
+end

@@ -46,6 +46,7 @@ Type `/wpath help` in game.
 - The **Zone** button next to the tabs picks a zone to stay in (Auto = the best zone for your level).
 - **Party mode** is automatic in a group. If you both run WarriorPath, quests your partner has that you can pick up show as pickups ("party: Sean has it"), and missing prerequisites show as "unlocks …". **PARTY** rows at the top of the list show quests someone in the group doesn't have; Ctrl+click one to share it. `/wpath party` lists everything.
 - **Ctrl+click** a step to lock the arrow on it.
+- **Stats tab:** XP to 60, your XP per hour and the time to your next level and to 60. The rate comes from your play within 2 levels of you (newest first, up to 5 hours), and until there's 5 minutes of that, from the game's /played time at this level. Idle time stops the clock after 2 minutes.
 - **Group (elite) quests** while you're solo are listed at the bottom tagged *(needs a group)* and never become the arrow's target; their pickup can still happen on the way. In a group, or once the quest is green or gray for you, they're ranked normally.
 - **Alt+click** a step to skip it. A skipped PICK UP is saved on that character: if the quest data says you already meet its level (a quest the giver doesn't actually offer), it stays skipped until you restore it from the Skipped tab; otherwise it comes back at your next level. Other skips last until you log out or `/reload`.
 - Hold **Shift** while talking to an NPC to pause auto accept and turn-in.

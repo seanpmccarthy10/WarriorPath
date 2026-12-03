@@ -538,7 +538,7 @@ local function buildPlan()
   end
   local st = WP.Stats.Get()
   if st.eta60 then
-    list[#list + 1] = { text = ("   |cff888888At your %s XP/hour so far: %s to 60|r"):format(st.rateFrom == "total" and "overall" or "session", WP.Stats.Duration(st.eta60)) }
+    list[#list + 1] = { text = ("   |cff888888At your XP/hour (%s): %s to 60|r"):format(WP.Stats.BasisText(st), WP.Stats.Duration(st.eta60)) }
   end
   for _, seg in ipairs(P.segments) do
     local lvls = (seg.from and seg.to) and ("|cffc79c6eLvl %.1f-%.1f|r  "):format(seg.from, seg.to) or ""
@@ -638,25 +638,41 @@ local function buildStats()
   local st = S.Get()
   local list = {}
   local function row(label, value) list[#list + 1] = { text = "   " .. label, right = value } end
-  list[#list + 1] = { text = "|cffffd100This session|r  |cff888888(measured; resets when you log in, or Ctrl+click here)|r", onClick = function() S.Reset(); WP.UI.Update() end }
+  -- To 60 first: the numbers you came for, with where the XP/hour comes from
+  local function rateTip(tt)
+    tt:AddLine("Where your XP/hour comes from", 1, 0.82, 0)
+    tt:AddLine(("Your play within %d levels of your level, newest first, up to the last %s of it."):format(S.RATE_LEVELS,
+      S.Duration(S.RATE_SECS)), 0.9, 0.9, 0.9, true)
+    tt:AddLine(("Only active time counts: the clock stops after %d minutes with no movement, fighting, casting, XP, looting "
+      .. "or NPC window (or when the game marks you AFK), back-dated to your last action."):format(S.IDLE_SECS / 60), 0.9, 0.9, 0.9, true)
+    tt:AddLine(("Until there's %s of that with some XP, the game's /played time at this level is used instead. "
+      .. "It counts idle time too, so that rate runs low."):format(S.Duration(S.MIN_SECS)), 0.9, 0.9, 0.9, true)
+  end
+  list[#list + 1] = { text = "|cffffd100To level 60|r", right = st.idle and "|cff888888clock paused (idle)|r" or nil, tooltip = rateTip }
+  row("XP to level " .. math.min(st.lvl + 1, 60), st.toNext and V.Short(st.toNext) or "?")
+  row("XP to 60", st.to60 and V.Short(st.to60) or "?")
+  row("Your XP per hour", st.rate and V.Short(st.rate) or "-")
+  list[#list + 1] = { text = "      |cff888888" .. S.BasisText(st) .. "|r", tooltip = rateTip }
+  row("Next level in", st.etaNext and S.Duration(st.etaNext) or "-")
+  row("Level 60 in", st.eta60 and S.Duration(st.eta60) or "-")
+  row("Rested XP", V.Short(st.rested))
+  local P = WP.Plan
+  if P and P.timed and P.totalSec then
+    row("Plan tab, quest by quest", S.Duration(P.totalSec) .. ((P.endLevel and P.endLevel < 60) and (" to %.1f"):format(P.endLevel) or ""))
+  end
+
+  list[#list + 1] = { text = "|cffffd100This session|r  |cff888888(resets when you log in, or Ctrl+click here)|r", onClick = function() S.Reset(); WP.UI.Update() end }
   row("Time played", S.Duration(st.secs) .. "  (" .. S.Duration(st.active) .. " active)")
   row("XP gained", V.Short(st.xp))
   row("   from quests (" .. st.quests .. " turned in)", V.Short(st.questXP))
   row("   from kills / exploring", V.Short(st.killXP))
-  row("XP per hour", st.xph and V.Short(st.xph) or "after 5 min of play")
+  row("XP per hour", st.xph and V.Short(st.xph) or ("after " .. S.Duration(S.MIN_SECS) .. " active"))
   local t = st.total
   list[#list + 1] = { text = ("|cffffd100Since %s (level %d)|r  |cff888888(saved across logins; /wpath stats resettotal to restart)|r"):format(date("%m/%d", t.since), t.lvl0) }
   row("Active time played", S.Duration(t.active))
   row("XP gained", V.Short(t.xp))
   row("   from quests (" .. t.quests .. " turned in)", V.Short(t.questXP))
   row("   from kills / exploring", V.Short(t.killXP))
-  row("XP per hour", t.xph and V.Short(t.xph) or "after 5 min of play")
-  list[#list + 1] = { text = "|cffffd100Your level|r  |cff888888(times use your " .. (st.rateFrom == "total" and "overall" or "this session's") .. " XP/hour)|r" }
-  row("XP to level " .. (st.lvl + 1), st.toNext and V.Short(st.toNext) or "?")
-  row("Next level at this rate", st.etaNext and S.Duration(st.etaNext) or "-")
-  row("XP to 60", st.to60 and V.Short(st.to60) or "?")
-  row("Level 60 at this rate", st.eta60 and S.Duration(st.eta60) or "-")
-  row("Rested XP", V.Short(st.rested))
   list[#list + 1] = { text = "|cffffd100Your pace|r  |cff888888(" .. (WP.Pace.Mode() == "time" and "learned - steps ranked by your real times" or "still learning - steps ranked by XP + distance") .. ")|r" }
   row("Samples", WP.Pace.Progress())
   local spd = WP.Pace.Get("speed")
@@ -674,6 +690,8 @@ local function buildStats()
   for _, l in ipairs(levels) do row("Level " .. l, S.Duration(st.levelTime[l])) end
   return list
 end
+
+UI.BuildStats = buildStats -- for the tests
 
 local function buildDone()
   local list = {}

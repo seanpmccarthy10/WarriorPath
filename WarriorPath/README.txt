@@ -48,8 +48,13 @@ HUB SWEEPS, MAP PINS, STATS (1.4)
   hover for details). /wpath pins toggles them. Needs Questie loaded (uses its HereBeDragons library).
 - Blizzard waypoint: the current target is set as the game's own waypoint (WaypointUI shows it). If
   you placed a waypoint yourself, WarriorPath leaves it alone. /wpath waypoint toggles it.
-- Stats tab / /wpath stats: this session's XP (quests vs kills), XP per hour, time to next level and
-  to 60 at that rate, rested XP, and active time per level. All measured; AFK time isn't counted.
+- Stats tab / /wpath stats: XP to the next level and to 60, your XP per hour and the time both take at
+  that rate, rested XP, this session's XP (quests vs kills), and active time per level.
+  Your XP per hour comes from your play within 2 levels of your level, newest first, up to the last 5
+  hours of it, and says how much play it's based on. Until there are 5 minutes of that with some XP,
+  the game's /played time at this level is used (it counts idle time, so it runs low; it says so).
+  Only active time counts: the clock stops after 2 minutes with no movement, fighting, casting, XP,
+  looting or NPC window (or when the game marks you AFK), back-dated to your last action.
 
 BOATS (1.5)
 - WoW Forever's boats are part of the travel math: Stormwind Harbor <-> Auberdine, Menethil <-> Theramore,
@@ -65,7 +70,7 @@ BOATS (1.5)
 PANEL
 - Tabs: Next (every step, scroll with the mouse wheel), Plan 50-60 (projected route by zone and
   dungeon, with the level you'd reach), Drop (quests in your log worth abandoning, with reasons),
-  Skipped (restore anything), Done (turn-in history), Stats (session stats).
+  Skipped (restore anything), Done (turn-in history), Stats (time to level and to 60).
 - A quest on the Drop list is never recommended: it's shown at the bottom of Next as "(drop?)".
   Group quests in your log are held at the bottom while you're solo (see above).
 - Drop suggestions: failed quests, gray quests (the game cuts their XP), dungeon quests you've

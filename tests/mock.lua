@@ -25,6 +25,8 @@ function UnitXPMax() return 6500 end
 function UnitXP() return 0 end
 function UnitGUID() return nil end
 function GetTime() return MOCK.now end
+date = date or os.date
+time = time or function() return 1700000000 + math.floor(MOCK.now) end
 function GetLocale() return "enUS" end
 function strsplit(sep, s) local t = {} for p in (s .. sep):gmatch("(.-)" .. sep) do t[#t + 1] = p end return unpack(t) end
 function wipe(t) for k in pairs(t) do t[k] = nil end return t end
