@@ -45,7 +45,7 @@ HUB SWEEPS, MAP PINS, STATS (1.4)
   or of another stop), they're done first, nearest-next, before you leave. Quests at the same NPC are
   one stop ("Muigin: turn in 1, pick up 2"). Rows show "hub 1/4". /wpath sweep toggles it.
 - Map pins: your next stops are numbered pins on the world map and minimap (color = step type;
-  hover for details). /wpath pins toggles them. Needs Questie loaded (uses its HereBeDragons library).
+  hover for details). Turn them off in the options window. Needs Questie loaded (uses its HereBeDragons library).
 - Blizzard waypoint: the current target is set as the game's own waypoint (WaypointUI shows it). If
   you placed a waypoint yourself, WarriorPath leaves it alone. /wpath waypoint toggles it.
 - Stats tab / /wpath stats: XP to the next level and to 60, your XP per hour and the time both take at
@@ -138,9 +138,11 @@ WHAT IT DOES
 - Learns locations as you play (where you got / turned in / progressed a quest) for brand-new
   Forever quests QuestieDB doesn't know yet.
 
-COMMANDS: /wpath help
-  /wpath steps (full list), /wpath skipped, /wpath plan, /wpath zones, /wpath dungeons, /wpath skip, /wpath unskip, /wpath auto,
-  /wpath lock, /wpath list, /wpath scale 0.9, /wpath status, /wpath rescan
+OPTIONS: the gear button at the top right of the panel, /wpath options, or the game's Options > AddOns >
+  WarriorPath. Panel (show, step list, lock, rows, size, reset position), Quests (auto-accept, auto turn-in),
+  Guide (map pins, waypoint, nearby steps in one pass), and Reset (restore skipped, rescan, restart stats, debug).
+REPORTS: /wpath help lists them - steps, skipped, drop, stats, effort, zones, dungeons, flights, why, check,
+  party, status, perf.
 
 NOTES
 - Needs QuestieDB (you have it) for quest locations. Without it, it still runs from your quest log.

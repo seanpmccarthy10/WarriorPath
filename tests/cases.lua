@@ -634,3 +634,57 @@ do
   WarriorPathCharDB.rateLog, WarriorPathCharDB.totals = nil, nil
   MOCK.level = 9
 end
+
+-- Options window: every setting the slash commands had is in the menu, and changing one works
+do
+  local UI = WP.UI
+  local byKey, byLabel = {}, {}
+  for _, o in ipairs(UI.OPTIONS) do if o.key then byKey[o.key] = o end byLabel[o.label] = o end
+  local missing = {}
+  for _, k in ipairs({ "shown", "showList", "locked", "autoAccept", "autoTurnIn", "pins", "waypoint", "sweep" }) do
+    if not byKey[k] then missing[#missing + 1] = k end
+  end
+  T("options: every on/off setting is in the menu", #missing == 0, table.concat(missing, ", "))
+  T("options: rows, size, reset position, restore skipped, rescan, restart stats, debug are in the menu",
+    byLabel["Rows in the list"] and byLabel["Size"] and byLabel["Reset position"] and byLabel["Restore all skipped steps"]
+    and byLabel["Rescan available quests"] and byLabel["Restart saved stats"] and byLabel["Debug messages in chat"] and true or false)
+  local saved = {}
+  for _, k in ipairs({ "autoAccept", "panelH", "scale", "sweep" }) do saved[k] = WarriorPathDB[k] end
+  UI.SetOption(byKey.autoAccept, false)
+  T("options: a checkbox changes the setting", WP.Opt("autoAccept") == false)
+  UI.SetOption(byKey.autoAccept, true)
+  local rows = byLabel["Rows in the list"]
+  T("options: rows are clamped to 3-40", UI.SetOption(rows, 99) == 40 and WP.Opt("panelH") == 70 + 40 * 16 and UI.OptionValue(rows) == 40)
+  local size = byLabel["Size"]
+  T("options: size steps by 0.1 within 0.5-2", math.abs(UI.SetOption(size, 0.73) - 0.7) < 1e-9 and UI.SetOption(size, 5) == 2)
+  local refreshed = false
+  local sRefresh = WP.Navigator.Refresh
+  WP.Navigator.Refresh = function() refreshed = true end
+  UI.SetOption(byKey.sweep, false)
+  WP.Navigator.Refresh = sRefresh
+  T("options: guide settings rebuild the list", refreshed and WP.Opt("sweep") == false)
+  WP.sessionSkip = { q1 = "x" }
+  WarriorPathCharDB.skipPickup = { q1 = { lvl = 9, title = "x" } }
+  UI.RunOption(byLabel["Restore all skipped steps"])
+  T("options: restore skipped clears this session's and saved skips", next(WP.sessionSkip) == nil and next(WarriorPathCharDB.skipPickup) == nil)
+  -- restarting stats asks first
+  local shown, ran = nil, false
+  local sRT = WP.Stats.ResetTotal
+  WP.Stats.ResetTotal = function() ran = true end
+  StaticPopupDialogs, StaticPopup_Show = {}, function(name) shown = name end
+  UI.RunOption(byLabel["Restart saved stats"])
+  T("options: restart stats asks for confirmation first", shown == "WARRIORPATH_CONFIRM" and not ran)
+  StaticPopupDialogs.WARRIORPATH_CONFIRM.OnAccept()
+  T("options: ...and restarts after Yes", ran)
+  WP.Stats.ResetTotal, StaticPopupDialogs, StaticPopup_Show = sRT, nil, nil
+  -- /wpath options opens it
+  local opened = false
+  local sTog = UI.ToggleOptions
+  UI.ToggleOptions = function() opened = true end
+  SlashCmdList.WARRIORPATH("options")
+  UI.ToggleOptions = sTog
+  T("options: /wpath options opens the window", opened)
+  for k, v in pairs(saved) do WarriorPathDB[k] = v end
+  for _, k in ipairs({ "autoAccept", "panelH", "scale", "sweep" }) do WarriorPathDB[k] = saved[k] end
+  WP.FinishJobs()
+end

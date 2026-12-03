@@ -275,6 +275,20 @@ function UI.Init()
   end)
   zoneBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
+  local gear = CreateFrame("Button", nil, panel)
+  gear:SetSize(18, 18)
+  gear:SetPoint("TOPLEFT", 358, -4)
+  gear:SetNormalTexture("Interface\\Buttons\\UI-OptionsButton")
+  gear:SetHighlightTexture("Interface\\Buttons\\UI-Common-MouseHilight", "ADD")
+  gear:SetScript("OnClick", function() UI.ToggleOptions() end)
+  gear:SetScript("OnEnter", function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+    GameTooltip:AddLine("Options", 1, 0.82, 0)
+    GameTooltip:AddLine("Every WarriorPath setting in one window.", 1, 1, 1, true)
+    GameTooltip:Show()
+  end)
+  gear:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
   header = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
   header:SetPoint("TOPLEFT", 6, -25)
   header:SetPoint("RIGHT", -6, 0)
@@ -301,7 +315,7 @@ function UI.Init()
       local x, y = GetCursorPosition()
       x, y = x / scale, y / scale
       local s = g.start
-      local w = math.max(360, math.min(900, s[3] + 2 * (x - s[1])))
+      local w = math.max(380, math.min(900, s[3] + 2 * (x - s[1])))
       local h = math.max(120, math.min(1000, s[4] + (s[2] - y)))
       panel:SetSize(w, h)
       UI.Layout()
@@ -325,13 +339,13 @@ function UI.Init()
 end
 
 function UI.ApplyVisibility()
-  if not frame then return end
+  if not (frame and panel) then return end
   frame:SetScale(WP.Opt("scale"))
   frame:ClearAllPoints()
   local p = WP.Opt("point") or { "TOP", "UIParent", "TOP", 0, -120 }
   frame:SetPoint(p[1], UIParent, p[3], p[4], p[5])
   frame:SetShown(WP.Opt("shown"))
-  panel:SetSize(math.max(360, WP.Opt("panelW") or 380), WP.Opt("panelH") or 220)
+  panel:SetSize(math.max(380, WP.Opt("panelW") or 380), WP.Opt("panelH") or 220)
   panel:SetShown(WP.Opt("showList"))
   UI.Layout()
 end
@@ -810,3 +824,202 @@ function UI.Update()
   else items = buildDone() end
   UI.Layout()
 end
+
+---------------------------------------------------------------------------
+-- Options window: every setting in one place (gear button on the panel, /wpath options,
+-- or the game's Options > AddOns > WarriorPath)
+---------------------------------------------------------------------------
+local function rowsFromHeight(h) return math.floor(((h or 220) - 70) / 16 + 0.5) end
+
+-- each entry: kind = "header" | "check" | "number" | "button"
+UI.OPTIONS = {
+  { kind = "header", label = "Panel" },
+  { kind = "check", key = "shown", label = "Show the arrow and panel",
+    tip = "Off hides WarriorPath. Open this window again with /wpath options or the game's Options > AddOns.",
+    apply = function() UI.ApplyVisibility() end },
+  { kind = "check", key = "showList", label = "Show the step list under the arrow", apply = function() UI.ApplyVisibility() end },
+  { kind = "check", key = "locked", label = "Lock position", tip = "Stops the arrow and panel from being dragged." },
+  { kind = "number", label = "Rows in the list", min = 3, max = 40, step = 1,
+    get = function() return rowsFromHeight(WP.Opt("panelH")) end,
+    set = function(n) WP.SetOpt("panelH", 70 + n * 16); UI.ApplyVisibility() end },
+  { kind = "number", label = "Size", min = 0.5, max = 2, step = 0.1, fmt = "%.1f",
+    get = function() return WP.Opt("scale") end,
+    set = function(n) WP.SetOpt("scale", n); UI.ApplyVisibility() end },
+  { kind = "button", label = "Reset position", run = function() WP.SetOpt("point", nil); UI.ApplyVisibility() end },
+
+  { kind = "header", label = "Quests" },
+  { kind = "check", key = "autoAccept", label = "Auto-accept quests", tip = "Hold Shift while talking to an NPC to pause it." },
+  { kind = "check", key = "autoTurnIn", label = "Auto turn-in quests",
+    tip = "Hold Shift while talking to an NPC to pause it. When a quest has a reward choice, WarriorPath leaves it to you." },
+
+  { kind = "header", label = "Guide" },
+  { kind = "check", key = "pins", label = "Numbered pins on the world map and minimap", apply = function() WP.Navigator.Refresh() end },
+  { kind = "check", key = "waypoint", label = "Game waypoint on the current step",
+    tip = "Sets the game's own map waypoint on the step the arrow points to. Never replaces one you placed.",
+    apply = function() WP.Navigator.Refresh() end },
+  { kind = "check", key = "sweep", label = "Do nearby pickups and turn-ins in one pass",
+    tip = "When several are close together, the list does them in one walk instead of one by one.",
+    apply = function() WP.Navigator.Refresh() end },
+
+  { kind = "header", label = "Reset and troubleshooting" },
+  { kind = "button", label = "Restore all skipped steps",
+    run = function() wipe(WP.sessionSkip); WP.Navigator.ClearSavedSkips(); WP.Print("cleared skipped targets."); WP.RequestRefresh(0) end },
+  { kind = "button", label = "Rescan available quests", run = function() WP.QuestData.Rescan(true) end },
+  { kind = "button", label = "Restart saved stats", confirm = "Restart WarriorPath's saved stats total (time played, XP, quests since you started)? "
+      .. "Your XP/hour history near your level is kept.",
+    run = function() WP.Stats.ResetTotal(); WP.Print("saved stats total restarted.") end },
+  { kind = "check", label = "Debug messages in chat",
+    get = function() return WarriorPathDB.debug and true or false end,
+    set = function(v) WarriorPathDB.debug = v or nil end },
+}
+
+-- read / change one option (used by the window and by the tests)
+function UI.OptionValue(o)
+  if o.get then return o.get() end
+  if o.key then return WP.Opt(o.key) end
+end
+function UI.SetOption(o, value)
+  if o.kind == "number" then
+    value = math.max(o.min, math.min(o.max, math.floor(value / o.step + 0.5) * o.step))
+  end
+  if o.set then o.set(value) elseif o.key then WP.SetOpt(o.key, value) end
+  if o.apply then o.apply() end
+  return value
+end
+function UI.RunOption(o)
+  if o.confirm and StaticPopup_Show then
+    StaticPopupDialogs.WARRIORPATH_CONFIRM = StaticPopupDialogs.WARRIORPATH_CONFIRM or {
+      button1 = YES or "Yes", button2 = NO or "No", timeout = 0, whileDead = true, hideOnEscape = true,
+    }
+    local d = StaticPopupDialogs.WARRIORPATH_CONFIRM
+    d.text, d.OnAccept = o.confirm, function() o.run() end
+    StaticPopup_Show("WARRIORPATH_CONFIRM")
+  else
+    o.run()
+  end
+end
+
+local optFrame
+local function buildOptions()
+  local f = CreateFrame("Frame", "WarriorPathOptions", UIParent, "BackdropTemplate")
+  f:SetFrameStrata("DIALOG")
+  f:SetSize(360, 100)
+  f:SetPoint("CENTER")
+  f:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = 1 })
+  f:SetBackdropColor(0, 0, 0, 0.9)
+  f:SetBackdropBorderColor(0.78, 0.61, 0.43, 0.8)
+  f:EnableMouse(true)
+  f:SetMovable(true)
+  f:RegisterForDrag("LeftButton")
+  f:SetScript("OnDragStart", f.StartMoving)
+  f:SetScript("OnDragStop", f.StopMovingOrSizing)
+  tinsert(UISpecialFrames, "WarriorPathOptions") -- Escape closes it
+
+  local title = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+  title:SetPoint("TOPLEFT", 10, -8)
+  title:SetText("|cffc79c6eWarriorPath|r options  |cff888888v" .. tostring(WP.version) .. "|r")
+  local close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
+  close:SetPoint("TOPRIGHT", 2, 2)
+
+  local refreshers = {}
+  local function tip(w, o)
+    if not o.tip then return end
+    w:SetScript("OnEnter", function(self)
+      GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+      GameTooltip:AddLine(o.label, 1, 0.82, 0)
+      GameTooltip:AddLine(o.tip, 1, 1, 1, true)
+      GameTooltip:Show()
+    end)
+    w:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  end
+
+  local y = -30
+  for _, o in ipairs(UI.OPTIONS) do
+    if o.kind == "header" then
+      y = y - 6
+      local h = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+      h:SetPoint("TOPLEFT", 10, y)
+      h:SetText("|cffffd100" .. o.label .. "|r")
+      y = y - 16
+    elseif o.kind == "check" then
+      local cb = CreateFrame("CheckButton", nil, f, "UICheckButtonTemplate")
+      cb:SetSize(22, 22)
+      cb:SetPoint("TOPLEFT", 14, y + 2)
+      local fs = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+      fs:SetPoint("LEFT", cb, "RIGHT", 2, 0)
+      fs:SetText(o.label)
+      cb:SetScript("OnClick", function(self) UI.SetOption(o, self:GetChecked() and true or false) end)
+      tip(cb, o)
+      refreshers[#refreshers + 1] = function() cb:SetChecked(UI.OptionValue(o) and true or false) end
+      y = y - 22
+    elseif o.kind == "number" then
+      local fs = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+      fs:SetPoint("TOPLEFT", 20, y - 4)
+      fs:SetText(o.label)
+      local val = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+      val:SetPoint("TOPLEFT", 230, y - 4)
+      val:SetWidth(40)
+      local function show() val:SetText((o.fmt or "%d"):format(UI.OptionValue(o))) end
+      local minus = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+      minus:SetSize(24, 18)
+      minus:SetPoint("TOPLEFT", 200, y - 1)
+      minus:SetText("-")
+      minus:SetScript("OnClick", function() UI.SetOption(o, UI.OptionValue(o) - o.step); show() end)
+      local plus = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+      plus:SetSize(24, 18)
+      plus:SetPoint("TOPLEFT", 274, y - 1)
+      plus:SetText("+")
+      plus:SetScript("OnClick", function() UI.SetOption(o, UI.OptionValue(o) + o.step); show() end)
+      refreshers[#refreshers + 1] = show
+      y = y - 22
+    elseif o.kind == "button" then
+      local b = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+      b:SetSize(200, 20)
+      b:SetPoint("TOPLEFT", 18, y)
+      b:SetText(o.label)
+      b:SetScript("OnClick", function() UI.RunOption(o) end)
+      tip(b, o)
+      y = y - 24
+    end
+  end
+  local foot = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+  foot:SetPoint("TOPLEFT", 10, y - 6)
+  foot:SetPoint("RIGHT", -10, 0)
+  foot:SetJustifyH("LEFT")
+  foot:SetText("Zone: the Zone v button on the panel. Reports: /wpath help.")
+  f:SetHeight(-y + 30)
+  f:SetScript("OnShow", function() for _, r in ipairs(refreshers) do r() end end)
+  f:Hide()
+  return f
+end
+
+function UI.ToggleOptions()
+  optFrame = optFrame or buildOptions()
+  if optFrame:IsShown() then optFrame:Hide() else optFrame:Show() end
+end
+
+-- a page in the game's Options > AddOns that opens the window
+WP.On("PLAYER_LOGIN", function()
+  pcall(function()
+    local page = CreateFrame("Frame")
+    page.name = "WarriorPath"
+    local t = page:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    t:SetPoint("TOPLEFT", 16, -16)
+    t:SetText("WarriorPath")
+    local b = CreateFrame("Button", nil, page, "UIPanelButtonTemplate")
+    b:SetSize(200, 24)
+    b:SetPoint("TOPLEFT", 16, -48)
+    b:SetText("Open WarriorPath options")
+    b:SetScript("OnClick", function()
+      if SettingsPanel and SettingsPanel:IsShown() then HideUIPanel(SettingsPanel) end
+      if InterfaceOptionsFrame and InterfaceOptionsFrame:IsShown() then HideUIPanel(InterfaceOptionsFrame) end
+      optFrame = optFrame or buildOptions()
+      optFrame:Show()
+    end)
+    if Settings and Settings.RegisterCanvasLayoutCategory and Settings.RegisterAddOnCategory then
+      Settings.RegisterAddOnCategory(Settings.RegisterCanvasLayoutCategory(page, "WarriorPath"))
+    elseif InterfaceOptions_AddCategory then
+      InterfaceOptions_AddCategory(page)
+    end
+  end)
+end)

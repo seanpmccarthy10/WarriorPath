@@ -2,7 +2,7 @@
 local ADDON, WP = ...
 _G.WarriorPath = WP
 
-WP.version = "2.5.0"
+WP.version = "2.5.1"
 WP.MEDIA = "Interface\\AddOns\\" .. ADDON .. "\\"
 
 local DEFAULTS = {
@@ -413,33 +413,20 @@ end)
 -- Slash commands
 ---------------------------------------------------------------------------
 local HELP = {
+  "Settings: the gear button on the panel, /wpath options, or the game's Options > AddOns > WarriorPath.",
   "/wpath  - show/hide",
-  "/wpath lock | unlock  - lock the arrow in place",
-  "/wpath list  - toggle the step list",
-  "/wpath next | skip  - skip the current target for this session",
-  "/wpath unskip  - clear skipped targets",
-  "/wpath steps  - print every step in chat, best first, with its score",
-  "/wpath skipped  - quests left out as not worth the time, and why",
-  "/wpath plan  - projected route to 60 (also the Plan tab)",
+  "/wpath options  - open the options window",
+  "Reports in chat:",
+  "/wpath steps  - every step, best first, with its score",
+  "/wpath skipped  - quests left out, and why",
   "/wpath drop  - quests in your log worth abandoning, and why (also the Drop tab)",
-  "/wpath stats  - session + saved total XP, XP/hour, time to level (also the Stats tab)",
-  "/wpath stats resettotal  - restart the saved total",
-  "/wpath pins | waypoint | sweep  - toggle map pins / Blizzard waypoint / hub sweeps",
-  "/wpath flights  - the flight paths WarriorPath knows you have",
-  "/wpath effort  - the quests behind the 'typical now' figure, with their XP and trip",
-  "Drag the panel's bottom-right corner to resize it; scroll with the mouse wheel.",
-  "/wpath zones  - zone recommendations for your level",
-  "/wpath zone <name>  - lock the guide on one zone; /wpath zone alone unlocks",
-  "/wpath dungeons  - dungeon recommendations and their quests",
-  "/wpath auto  - toggle auto accept + auto turn-in",
-  "/wpath scale 0.8  - resize",
-  "/wpath rescan  - rebuild the available-quest list",
-  "/wpath reset  - reset position",
-  "/wpath status  - what data sources are active",
-  "/wpath perf  - how much time WarriorPath is taking (perf reset to restart the count)",
-  "/wpath why  - why quests near your level are or aren't in the list (counts per reason, with examples)",
-  "/wpath party  - who in your group has which quest, and which of theirs you can pick up",
+  "/wpath stats  - XP/hour, time to level and to 60 (also the Stats tab)",
+  "/wpath effort  - what 'typical XP for the effort' is right now",
+  "/wpath zones | dungeons | flights  - zones for your level / dungeon quests / your flight paths",
+  "/wpath why  - why quests near your level are or aren't in the list",
   "/wpath check <quest id or name>  - everything WarriorPath and Questie say about one quest",
+  "/wpath party  - who in your group has which quest",
+  "/wpath status | perf  - data sources / how much time WarriorPath takes",
 }
 
 SLASH_WARRIORPATH1 = "/wpath"
@@ -448,6 +435,7 @@ SlashCmdList.WARRIORPATH = function(msg)
   local cmd, arg = (msg or ""):lower():match("^%s*(%S*)%s*(.-)%s*$")
   if cmd == "" then
     WP.SetOpt("shown", not WP.Opt("shown")); WP.UI.ApplyVisibility()
+  elseif cmd == "options" or cmd == "config" or cmd == "settings" or cmd == "o" then WP.UI.ToggleOptions()
   elseif cmd == "lock" then WP.SetOpt("locked", true); WP.Print("locked.")
   elseif cmd == "unlock" then WP.SetOpt("locked", false); WP.Print("unlocked - drag the arrow to move it.")
   elseif cmd == "list" then WP.SetOpt("showList", not WP.Opt("showList")); WP.UI.ApplyVisibility()

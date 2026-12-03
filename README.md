@@ -40,7 +40,7 @@ If Windows says access is denied, open PowerShell with **Run as administrator** 
 
 ## Use
 
-Type `/wpath help` in game.
+Settings are in the **options window**: the gear button at the top right of the panel, `/wpath options`, or the game's Options → AddOns → WarriorPath. `/wpath help` lists the chat reports.
 
 - **Plain click** on a quest step opens Questie's Quest Details for it; it changes nothing. Hover over a step for details.
 - The **Zone** button next to the tabs picks a zone to stay in (Auto = the best zone for your level).
